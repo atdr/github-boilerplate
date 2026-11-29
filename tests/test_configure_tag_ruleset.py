@@ -70,6 +70,8 @@ def out(value):
         print(text)
 
 rest = endpoint[len(base):] if endpoint.startswith(base) else None
+rest, _, query = (rest or "").partition("?")
+rest = rest if endpoint.startswith(base) else None
 parts = rest.strip("/").split("/") if rest else []
 if method == "GET" and rest == "":
     repo = json.load(open({repository!r}))
@@ -82,7 +84,9 @@ elif parts[:1] == ["rulesets"]:
         sys.stderr.write("gh: Server Error (HTTP 500)\n")
         sys.exit(1)
     if len(parts) == 1 and method == "GET":
-        out([{{"id": r["id"], "name": r["name"]}} for r in rulesets])
+        # GitHub lists inherited organization rulesets too, unless asked not to.
+        parents = [] if query == "includes_parents=false" else state.get("parents", [])
+        out([{{"id": r["id"], "name": r["name"]}} for r in rulesets + parents])
     elif len(parts) == 1 and method == "POST":
         new = body()
         new["id"] = max([r["id"] for r in rulesets] + [0]) + 1
@@ -131,9 +135,10 @@ def fake(tmp_path):
     return tmp_path
 
 
-def configure(fake: Path, rulesets: list | None, *args: str, visibility: str = "public"):
+def configure(fake: Path, rulesets: list | None, *args: str, visibility: str = "public", parents: list = ()):
     if rulesets is not None:
-        (fake / "state.json").write_text(json.dumps({"visibility": visibility, "rulesets": rulesets}))
+        state = {"visibility": visibility, "rulesets": rulesets, "parents": list(parents)}
+        (fake / "state.json").write_text(json.dumps(state))
     (fake / "calls").write_text("")
     jq_dir = os.path.dirname(shutil.which("jq") or "/usr/bin/jq")
     result = subprocess.run(
@@ -257,3 +262,16 @@ def test_private_repo_gets_none(fake):
     result, calls = configure(fake, [], "--diff", visibility="private")
     assert result.returncode == 0, result.stdout + result.stderr
     assert not any("rulesets" in c for c in calls)
+
+
+def test_an_inherited_ruleset_of_the_same_name_is_left_alone(fake):
+    org = {"id": 900, "name": "release tags"}
+    result, calls = configure(fake, [], "--apply", parents=[org])
+    assert result.returncode == 0, result.stderr
+    assert not any("rulesets/900" in c for c in calls)
+    assert f"api -X POST repos/example/repo/rulesets --silent --input {SETTINGS / 'ruleset-tags.json'}" in calls
+    assert len(tag_rulesets(fake)) == 1
+
+    result, calls = configure(fake, [live()], "--diff", parents=[org])
+    assert result.returncode == 0, result.stderr
+    assert "release tags" not in result.stdout

@@ -88,7 +88,7 @@ elif method == "GET" and rest == "/contents/.github/workflows/publish.yml":
     out({{"content": base64.b64encode(open(os.path.join(fake, "publish.yml"), "rb").read()).decode()}})
 elif method == "GET" and rest == "/actions/permissions/workflow":
     out(json.load(open({workflow!r})))
-elif method == "GET" and rest == "/rulesets":
+elif method == "GET" and rest == "/rulesets?includes_parents=false":
     out([{{"id": 1, "name": "release tags"}}])
 elif method == "GET" and rest == "/rulesets/1":
     out(dict(json.load(open({tags!r})), id=1))

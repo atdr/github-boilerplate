@@ -53,7 +53,10 @@ drift() {
 tag_ruleset_id() {
 	local name
 	name=$(jq -r .name "$settings/ruleset-tags.json")
-	gh api --paginate "repos/$repo/rulesets" --jq ".[] | select(.name == \"$name\") | .id"
+	# includes_parents=false: an organization ruleset of the same name is
+	# listed too by default, and can't be updated through the repo.
+	gh api --paginate "repos/$repo/rulesets?includes_parents=false" \
+		--jq ".[] | select(.name == \"$name\") | .id"
 }
 
 # Where the tag ruleset differs from settings/ruleset-tags.json, as
@@ -452,7 +455,8 @@ $workflows
 	if [ "$copilot_review" = true ]; then
 		echo "requests a Copilot review on every push: the repo has copilot-auto-merge.yml"
 	fi
-	existing=$(gh api "repos/$repo/rulesets" --jq '.[] | select(.name == "main") | .id')
+	existing=$(gh api --paginate "repos/$repo/rulesets?includes_parents=false" \
+		--jq '.[] | select(.name == "main") | .id')
 	if [ -n "$existing" ]; then
 		run gh api -X PUT "repos/$repo/rulesets/$existing" --silent --input - <<<"$ruleset"
 	else
