@@ -340,27 +340,27 @@ profile_notes() {
 	[ "$visibility" = public ] || return 0
 	local about description homepage topics custom readme banner
 	banner=.github/social/social-preview-banner.png
-	if ! about=$(gh api "repos/$repo" --jq '[.description // "", .homepage // "", (.topics // [] | length)] | @tsv'); then
-		echo "note: could not read $repo's About box" >&2
-		return 0
-	fi
-	description=$(printf '%s' "$about" | cut -f1)
-	homepage=$(printf '%s' "$about" | cut -f2)
-	topics=$(printf '%s' "$about" | cut -f3)
-	[ -n "$description" ] || echo "note: no description"
-	if [ "${topics:-0}" -lt 5 ] || [ "${topics:-0}" -gt 10 ]; then
-		echo "note: ${topics:-0} topics, STANDARDS.md asks for 5 to 10"
-	fi
-	case "$homepage" in
-	"https://github.com/$repo" | "https://github.com/$repo/")
-		echo "note: homepage is the repo's own URL; use its registry page or docs site, or leave it empty"
-		;;
-	"")
-		if names_environment npm-release || names_environment pypi; then
-			echo "note: no homepage, though it publishes a package; use its registry page"
+	if about=$(gh api "repos/$repo" --jq '[.description // "", .homepage // "", (.topics // [] | length)] | @tsv'); then
+		description=$(printf '%s' "$about" | cut -f1)
+		homepage=$(printf '%s' "$about" | cut -f2)
+		topics=$(printf '%s' "$about" | cut -f3)
+		[ -n "$description" ] || echo "note: no description"
+		if [ "${topics:-0}" -lt 5 ] || [ "${topics:-0}" -gt 10 ]; then
+			echo "note: ${topics:-0} topics, STANDARDS.md asks for 5 to 10"
 		fi
-		;;
-	esac
+		case "$homepage" in
+		"https://github.com/$repo" | "https://github.com/$repo/")
+			echo "note: homepage is the repo's own URL; use its registry page or docs site, or leave it empty"
+			;;
+		"")
+			if names_environment npm-release || names_environment pypi; then
+				echo "note: no homepage, though it publishes a package; use its registry page"
+			fi
+			;;
+		esac
+	else
+		echo "note: could not read $repo's About box" >&2
+	fi
 	# shellcheck disable=SC2016 # $owner and $name are GraphQL variables.
 	if custom=$(gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" \
 		-f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { usesCustomOpenGraphImage } }' \
