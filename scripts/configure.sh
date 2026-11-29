@@ -62,7 +62,9 @@ tag_ruleset_id() {
 # Where the tag ruleset differs from settings/ruleset-tags.json, as
 # `key: live -> tracked` lines, or one line where it is missing. Compared on
 # what the file sets: target, enforcement, the tags it covers, bypass actors
-# and which rules it has. `|| return` because a failed read inside $(...)
+# and which rules it has. GitHub leaves bypass_actors out for a caller who
+# can't edit the ruleset, so an absent list is reported as unreadable, never
+# as the empty one tracked. `|| return` because a failed read inside $(...)
 # would otherwise read as a missing ruleset.
 tag_ruleset_drift() {
 	local id name
@@ -78,7 +80,8 @@ tag_ruleset_drift() {
 		def shape: {target, enforcement,
 			include: (.conditions.ref_name.include // [] | sort),
 			exclude: (.conditions.ref_name.exclude // [] | sort),
-			bypass_actors: (.bypass_actors // []),
+			bypass_actors: (if has("bypass_actors") then .bypass_actors
+				else "unreadable without admin access" end),
 			rules: ([.rules[]?.type] | sort)};
 		shape as $live | $want[0] | shape | to_entries[]
 		| select($live[.key] != .value)

@@ -223,6 +223,15 @@ def test_diff_reports_drift(fake, changes, line):
     assert f"  ruleset release tags {line}\n" in result.stdout
 
 
+def test_diff_does_not_read_absent_bypass_actors_as_none(fake):
+    # GitHub omits the field for a caller who can't edit the ruleset.
+    ruleset = live()
+    del ruleset["bypass_actors"]
+    result, _ = configure(fake, [ruleset], "--diff")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert '  ruleset release tags bypass_actors: "unreadable without admin access" -> []\n' in result.stdout
+
+
 def test_dry_run_says_what_it_would_run_and_changes_nothing(fake):
     result, calls = configure(fake, [])
     assert result.returncode == 0, result.stderr
