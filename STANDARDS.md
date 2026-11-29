@@ -448,10 +448,12 @@ again:
 | `.github/social/social-preview.png`             | Rendered card, under 1MB          |
 | `.github/social/social-preview-banner.png`      | Rendered banner                   |
 
-The README opens with the banner, above the title, by absolute URL:
+The README opens with the banner, above the title, as a Markdown image with an
+absolute URL. Not an HTML `<img>`: markdownlint rejects inline HTML (MD033), and
+the image already fills the column, so there is nothing for HTML to add.
 
-```html
-<p align="center"><img src="https://raw.githubusercontent.com/__OWNER__/__REPO__/main/.github/social/social-preview-banner.png" alt="__REPO__: the tagline" width="100%"></p>
+```markdown
+![__REPO__: the tagline](https://raw.githubusercontent.com/__OWNER__/__REPO__/main/.github/social/social-preview-banner.png)
 ```
 
 A relative path would work on GitHub, but npm and PyPI render the same README
