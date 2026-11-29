@@ -298,9 +298,13 @@ every push to it.
 - **No `pull_request_review` trigger.** GitHub holds a run started by Copilot's
   review for manual approval before any job is read, reportedly starts none for
   an approval without inline comments, and would run the PR's own copy of the
-  workflow with a write token. So a sweep every ten minutes merges what is
-  ready. It runs the copy on the default branch, so a PR, including the one that
-  changes the workflow, never runs its own version, and it has no
+  workflow with a write token. Instead a sweep merges what is ready, started by
+  `workflow_run` whenever `ci`, `checks`, `pull-request` or Copilot's review
+  finishes, so the last of them to finish finds the PR ready. An hourly schedule
+  backs it up for what no run announces, such as a thread resolved later;
+  GitHub's schedules are best effort, and a ten minute one ran once in twelve
+  hours. Both run the copy on the default branch, so a PR, including the one
+  that changes the workflow, never runs its own version, and it has no
   `workflow_dispatch`, since a manual run can pick a PR branch's copy. Nothing
   from a PR is checked out or run.
 - **CI on `main` still runs.** A merge made with `GITHUB_TOKEN` starts no `push`
