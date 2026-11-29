@@ -16,9 +16,10 @@
 # review for manual approval before any job is read (action_required with no
 # jobs, later failure), reportedly starts none for an approval without inline
 # comments, and runs the PR's own copy of this file with a write token, so a
-# PR could rewrite its own guards. Instead a scheduled sweep runs the copy on
-# the default branch, so a PR never runs its own version. No
-# `workflow_dispatch` either: a manual run can pick a PR branch's copy.
+# PR could rewrite its own guards. Instead the sweep starts when one of the
+# runs a merge waits on finishes: `workflow_run` always runs the copy on the
+# default branch, so a PR never runs its own version. No `workflow_dispatch`
+# either: a manual run can pick a PR branch's copy.
 #
 # A merge made with GITHUB_TOKEN starts no `push` workflow, so after each merge
 # the sweep starts ci and checks on the default branch itself: a dispatch is one
@@ -29,9 +30,17 @@
 name: copilot-auto-merge
 
 on:
+  # The sweep reads every open PR from the API and ignores the triggering run,
+  # so whichever finishes last sees the PR ready. Copilot's review usually
+  # finishes after CI; "Copilot" is the name GitHub lists for its dynamic
+  # workflow.
+  workflow_run:
+    workflows: [ci, checks, pull-request, Copilot]
+    types: [completed]
+  # A backstop for what no run announces, such as a review thread resolved
+  # after the last run finished. Best effort, so it can lag well past the hour.
   schedule:
-    # Every 10 minutes: GitHub's schedule is best effort, so a run can lag.
-    - cron: "*/10 * * * *"
+    - cron: "17 * * * *"
 
 permissions: {}
 
@@ -58,7 +67,7 @@ jobs:
         run: |
           copilot='copilot-pull-request-reviewer[bot]'
           failed=0
-          # Read from the API: a schedule event's payload has no repository.
+          # Read from the API, the same for both triggers.
           default_branch=$(gh api "repos/$REPO" --jq .default_branch)
           [ -n "$default_branch" ] || exit 1
           # Empty fields print as "-": a tab is whitespace to `read`, so an

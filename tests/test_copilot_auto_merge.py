@@ -30,8 +30,19 @@ def test_triggers_run_only_the_default_branch_copy(workflow):
     # PyYAML reads a bare `on:` as True.
     on = workflow.get("on", workflow.get(True))
     # pull_request_review would run the PR's own copy with a write token, and
-    # a manual workflow_dispatch run can pick a PR branch's copy.
-    assert set(on) == {"schedule"}
+    # a manual workflow_dispatch run can pick a PR branch's copy. workflow_run
+    # and schedule both run the default branch's copy.
+    assert set(on) == {"workflow_run", "schedule"}
+    assert on["workflow_run"]["types"] == ["completed"]
+
+
+def test_starts_when_any_run_a_merge_waits_on_finishes(workflow):
+    on = workflow.get("on", workflow.get(True))
+    workflows = set(on["workflow_run"]["workflows"])
+    names = {yaml.safe_load(p.read_text())["name"] for p in (ROOT / ".github/workflows").glob("*.yml")}
+    # The gates the ruleset requires, by workflow name, plus Copilot's review.
+    assert {"ci", "checks", "pull-request"} <= names
+    assert workflows == {"ci", "checks", "pull-request", "Copilot"}
 
 
 def test_permissions_are_minimal(workflow):
