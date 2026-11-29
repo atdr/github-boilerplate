@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.4.0](https://github.com/atdr/github-boilerplate/compare/v1.3.0...v1.4.0) (2026-11-29)
+
+
+### Features
+
+* **template:** build in one job and publish from another ([#80](https://github.com/atdr/github-boilerplate/issues/80)) ([e132f80](https://github.com/atdr/github-boilerplate/commit/e132f802efbe408338d80758d69a9cd5ccd6f55d))
+
+
+### Bug Fixes
+
+* **configure:** check and enforce the publishing environments' branch policy ([#81](https://github.com/atdr/github-boilerplate/issues/81)) ([80df2ea](https://github.com/atdr/github-boilerplate/commit/80df2ea8b68191ff6ced2195b2397be1d4d57ea7))
+* **deps:** Bump astral-sh/setup-uv in / ([#83](https://github.com/atdr/github-boilerplate/issues/83)) ([9fe6785](https://github.com/atdr/github-boilerplate/commit/9fe678522a830ccf2b4fdb06a882c8b47759b53e))
+* **deps:** Bump pyyaml from 6.0.3 to 6.0.4 in /scripts ([#87](https://github.com/atdr/github-boilerplate/issues/87)) ([748ed67](https://github.com/atdr/github-boilerplate/commit/748ed67e10da5459bce20863d8096cee2c03707c))
+* **template:** write prerelease examples as X.Y.Z-beta.N ([#84](https://github.com/atdr/github-boilerplate/issues/84)) ([51720e6](https://github.com/atdr/github-boilerplate/commit/51720e6f44db610aa701fadaa7c0b854d609979f))
+
 ## [1.3.0](https://github.com/atdr/github-boilerplate/compare/v1.2.0...v1.3.0) (2026-11-17)
 
 
