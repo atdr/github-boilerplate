@@ -30,8 +30,8 @@ WORKFLOW = (
 )
 
 # Answers the read calls configure.sh makes, as a public repo with no gate, no
-# classic protection and no ruleset, whose merge and Actions settings match
-# settings/. Environments live in $FAKE/state.json; every call is logged.
+# classic protection and no main ruleset, whose merge, Actions and release tag
+# settings match settings/. Environments live in $FAKE/state.json; every call is logged.
 FAKE_GH = r"""#!{python}
 import base64, json, os, subprocess, sys
 
@@ -89,7 +89,9 @@ elif method == "GET" and rest == "/contents/.github/workflows/publish.yml":
 elif method == "GET" and rest == "/actions/permissions/workflow":
     out(json.load(open({workflow!r})))
 elif method == "GET" and rest == "/rulesets":
-    out([])
+    out([{{"id": 1, "name": "release tags"}}])
+elif method == "GET" and rest == "/rulesets/1":
+    out(dict(json.load(open({tags!r})), id=1))
 elif parts[:1] == ["environments"]:
     name = parts[1]
     env = envs.get(name)
@@ -146,6 +148,7 @@ def fake(tmp_path):
             python=sys.executable,
             repository=str(SETTINGS / "repository.json"),
             workflow=str(SETTINGS / "actions-workflow.json"),
+            tags=str(SETTINGS / "ruleset-tags.json"),
         )
     )
     gh.chmod(0o755)
