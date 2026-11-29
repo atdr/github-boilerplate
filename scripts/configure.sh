@@ -338,7 +338,7 @@ check_environment() {
 # A read that fails says so on stderr and skips that part, never failing --diff.
 profile_notes() {
 	[ "$visibility" = public ] || return 0
-	local about description homepage topics custom readme banner
+	local about description homepage own topics custom readme banner
 	banner=.github/social/social-preview-banner.png
 	if about=$(gh api "repos/$repo" --jq '[.description // "", .homepage // "", (.topics // [] | length)] | @tsv'); then
 		description=$(printf '%s' "$about" | cut -f1)
@@ -348,8 +348,10 @@ profile_notes() {
 		if [ "${topics:-0}" -lt 5 ] || [ "${topics:-0}" -gt 10 ]; then
 			echo "note: ${topics:-0} topics, STANDARDS.md asks for 5 to 10"
 		fi
-		case "$homepage" in
-		"https://github.com/$repo" | "https://github.com/$repo/")
+		# GitHub matches owner and repo names in any case.
+		own=$(printf '%s' "https://github.com/$repo" | tr '[:upper:]' '[:lower:]')
+		case "$(printf '%s' "$homepage" | tr '[:upper:]' '[:lower:]')" in
+		"$own" | "$own/")
 			echo "note: homepage is the repo's own URL; use its registry page or docs site, or leave it empty"
 			;;
 		"")
@@ -362,7 +364,7 @@ profile_notes() {
 		echo "note: could not read $repo's About box" >&2
 	fi
 	# shellcheck disable=SC2016 # $owner and $name are GraphQL variables.
-	if custom=$(gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" \
+	if custom=$(gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" \
 		-f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { usesCustomOpenGraphImage } }' \
 		--jq .data.repository.usesCustomOpenGraphImage); then
 		[ "$custom" = true ] ||
