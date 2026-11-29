@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Applies the repository settings in STANDARDS.md to a GitHub repo: merge
-# rules, security features, the default workflow token, the main ruleset, and
-# the deployment environments its workflows publish from.
+# rules, security features, the default workflow token, the main ruleset, the
+# release tag ruleset, and the deployment environments its workflows publish
+# from.
 #
 # Usage: scripts/configure.sh <owner/repo> [--apply|--diff]
 #
@@ -15,8 +16,9 @@
 #
 # Prints what it would change, and changes nothing, unless --apply is given.
 # --diff compares the repo's live merge and Actions settings with settings/,
-# reports classic branch protection, which the ruleset does not replace, and
-# checks the branch policy of each publishing environment the workflows name.
+# reports classic branch protection, which the ruleset does not replace,
+# checks the release tag ruleset in a public repo, and checks the branch policy
+# of each publishing environment the workflows name.
 # Actions may open PRs only in a repo whose workflows run release-please.
 # Needs an authenticated gh. Written for bash 3.2 (macOS's stock /bin/bash).
 
@@ -44,6 +46,46 @@ drift() {
 		. as $live | $want[0] | to_entries[]
 		| select($live[.key] != .value)
 		| "  \(.key): \($live[.key]) -> \(.value)"'
+}
+
+# The release tag ruleset's id, found by its name in settings/ruleset-tags.json;
+# empty where the repo has none.
+tag_ruleset_id() {
+	local name
+	name=$(jq -r .name "$settings/ruleset-tags.json")
+	# includes_parents=false: an organization ruleset of the same name is
+	# listed too by default, and can't be updated through the repo.
+	gh api --paginate "repos/$repo/rulesets?includes_parents=false" \
+		--jq ".[] | select(.name == \"$name\") | .id"
+}
+
+# Where the tag ruleset differs from settings/ruleset-tags.json, as
+# `key: live -> tracked` lines, or one line where it is missing. Compared on
+# what the file sets: target, enforcement, the tags it covers, bypass actors
+# and which rules it has. GitHub leaves bypass_actors out for a caller who
+# can't edit the ruleset, so an absent list is reported as unreadable, never
+# as the empty one tracked. `|| return` because a failed read inside $(...)
+# would otherwise read as a missing ruleset.
+tag_ruleset_drift() {
+	local id name
+	name=$(jq -r .name "$settings/ruleset-tags.json")
+	id=$(tag_ruleset_id) || return
+	if [ -z "$id" ]; then
+		echo "  ruleset $name: missing -> $(jq -r '.conditions.ref_name.include | join(", ")' \
+			"$settings/ruleset-tags.json")"
+		return
+	fi
+	gh api "repos/$repo/rulesets/$id" | jq -r --arg name "$name" \
+		--slurpfile want "$settings/ruleset-tags.json" '
+		def shape: {target, enforcement,
+			include: (.conditions.ref_name.include // [] | sort),
+			exclude: (.conditions.ref_name.exclude // [] | sort),
+			bypass_actors: (if has("bypass_actors") then .bypass_actors
+				else "unreadable without admin access" end),
+			rules: ([.rules[]?.type] | sort)};
+		shape as $live | $want[0] | shape | to_entries[]
+		| select($live[.key] != .value)
+		| "  ruleset \($name) \(.key): \($live[.key] | tojson) -> \(.value | tojson)"'
 }
 
 # A repo running release-please lets Actions open PRs, because release-please
@@ -297,6 +339,12 @@ if [ "$mode" = --diff ]; then
 	if has_classic_protection; then
 		classic="  classic branch protection on $default_branch ($(protection_summary)) -> none, the ruleset replaces it"
 	fi
+	# Like the main ruleset, only in a public repo: GitHub Free has no
+	# rulesets for private ones.
+	tags=
+	if [ "$visibility" = public ]; then
+		tags=$(tag_ruleset_drift)
+	fi
 	environment_drift=
 	for name in npm-release pypi; do
 		if names_environment "$name"; then
@@ -306,11 +354,12 @@ if [ "$mode" = --diff ]; then
 	if names_environment npm-prerelease; then
 		check_environment npm-prerelease any
 	fi
-	if [ -n "$repository$workflow$classic$environment_drift" ]; then
+	if [ -n "$repository$workflow$classic$tags$environment_drift" ]; then
 		echo "$repo differs from settings/ (live -> tracked):"
 		[ -z "$repository" ] || echo "$repository"
 		[ -z "$workflow" ] || echo "$workflow"
 		[ -z "$classic" ] || echo "$classic"
+		[ -z "$tags" ] || echo "$tags"
 		[ -z "$environment_drift" ] || printf '%s' "$environment_drift"
 		exit 1
 	fi
@@ -409,11 +458,29 @@ $workflows
 	if [ "$copilot_review" = true ]; then
 		echo "requests a Copilot review on every push: the repo has copilot-auto-merge.yml"
 	fi
-	existing=$(gh api "repos/$repo/rulesets" --jq '.[] | select(.name == "main") | .id')
+	existing=$(gh api --paginate "repos/$repo/rulesets?includes_parents=false" \
+		--jq '.[] | select(.name == "main") | .id')
 	if [ -n "$existing" ]; then
 		run gh api -X PUT "repos/$repo/rulesets/$existing" --silent --input - <<<"$ruleset"
 	else
 		run gh api -X POST "repos/$repo/rulesets" --silent --input - <<<"$ruleset"
+	fi
+	# Release tags: no one may move or delete a v*.*.* tag once it exists.
+	# Creating one stays open, since release-please creates it with
+	# GITHUB_TOKEN; floating tags such as v1, and build-* or prerelease/*,
+	# stay free. .github/admin-bypass is not honoured here: it exists so the
+	# owner can commit to the default branch, which never needs a release tag
+	# moved, and a bypass would leave the tags callers pin as movable as
+	# before. A botched release gets a new version instead.
+	existing=$(tag_ruleset_id)
+	echo "protects release tags: no update, force push or deletion of" \
+		"$(jq -r '.conditions.ref_name.include | join(", ")' "$settings/ruleset-tags.json")"
+	if [ -n "$existing" ]; then
+		run gh api -X PUT "repos/$repo/rulesets/$existing" --silent \
+			--input "$settings/ruleset-tags.json"
+	else
+		run gh api -X POST "repos/$repo/rulesets" --silent \
+			--input "$settings/ruleset-tags.json"
 	fi
 	if [ "$auto_merge" = true ]; then
 		run gh api -X PATCH "repos/$repo" --silent -F allow_auto_merge=true
@@ -441,7 +508,7 @@ else
 	# GitHub Free has no rulesets, branch protection, secret scanning or
 	# private vulnerability reporting for private repos.
 	echo "skipped for a private repo on GitHub Free: secret scanning, private" \
-		"vulnerability reporting, code scanning, the main ruleset"
+		"vulnerability reporting, code scanning, the main and release tag rulesets"
 fi
 
 if names_environment npm-release; then

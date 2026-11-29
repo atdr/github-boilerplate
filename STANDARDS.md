@@ -348,6 +348,7 @@ workflow can open or approve a PR it was not built to.
 | Private vulnerability reporting     | On (public repos)          |
 | CodeQL default setup                | On (public repos)          |
 | Ruleset `main`                      | See below (public repos)   |
+| Ruleset `release tags`              | See below (public repos)   |
 
 The ruleset (`settings/ruleset-main.json`) blocks deletion and force pushes,
 requires linear history, a PR with resolved conversations and squash merge, and
@@ -377,6 +378,23 @@ every open PR, release-please's included, merge `main` in and rerun CI each time
 another PR lands, and in a solo repo two PRs rarely collide in a way the gates
 would catch. CI on `main` after the merge still does. "Update branch" stays
 available for when it is wanted.
+
+**Release tags cannot move.** Callers pin the reusable workflows to an exact tag
+such as `v1.1.0`, and `conventions.yml` fetches its checker at that commit, so a
+moved or deleted tag would change what every caller runs. The `release tags`
+ruleset (`settings/ruleset-tags.json`) blocks updating, force pushing and
+deleting any tag matching `v*.*.*`. Creating one stays open, since
+release-please creates it with `GITHUB_TOKEN`. The pattern is not `v*`:
+atdr/latex-build moves its floating `v1` tag on every release, and `build-*` and
+`prerelease/*` tags must stay free. It has no bypass actors, even in a repo that
+commits `.github/admin-bypass`: committing to the default branch never needs a
+release tag moved, and a botched release gets a new version instead.
+
+It is a ruleset rather than GitHub's immutable releases, which lock a release's
+assets once it is published. Some repos upload to an existing release
+(latex-build with `gh release upload --clobber`, capsule-caffeine from its
+release workflows), and the badge would serve nobody: no third party pins these
+tags, and the npm and PyPI packages already carry registry provenance.
 
 **The ruleset replaces classic branch protection.** GitHub enforces both, so
 protection left over from before a repo adopted the gates still requires the

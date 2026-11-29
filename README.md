@@ -21,8 +21,9 @@ counts.
 - **A template**: a shared core (issue and PR templates, Dependabot,
   `SECURITY.md`, `AGENTS.md`, lint settings, caller workflows) plus an overlay
   for Node, Python or TeX.
-- **Repository settings** as code: squash only merges, security features and a
-  branch ruleset that requires the CI gates.
+- **Repository settings** as code: squash only merges, security features, a
+  branch ruleset that requires the CI gates, and a tag ruleset that keeps
+  release tags from moving.
 
 ## Usage
 
