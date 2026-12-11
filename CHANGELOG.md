@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/atdr/github-boilerplate/compare/v1.4.0...v1.5.0) (2026-12-11)
+
+
+### Features
+
+* **configure:** protect release tags with a tag ruleset ([#85](https://github.com/atdr/github-boilerplate/issues/85)) ([151f392](https://github.com/atdr/github-boilerplate/commit/151f392ea2a053b27075ae6d3c209d45c8180d05))
+
 ## [1.4.0](https://github.com/atdr/github-boilerplate/compare/v1.3.0...v1.4.0) (2026-11-29)
 
 
