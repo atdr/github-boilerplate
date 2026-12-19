@@ -625,13 +625,31 @@ def test_publishing_jobs_are_checked(path, job):
         ("env CI=1 npm ci", True),
         ("pip3 install build", True),
         ("NODE_ENV=production HUSKY=0 npm install", True),
+        ("sudo pip install -r requirements.txt", True),
+        ("sudo -u runner -E npm ci", True),
+        ("uv run python -m build", True),
+        ("uv run --no-sync python -m build", True),
+        ("uv run --no-sync twine check dist/*", False),
+        ("npm  ci", True),
+        ("npm\tci", True),
+        ("python3.13 -m build", True),
+        ("pip3.13 install build", True),
+        ("npm \\\n  ci", True),
+        ('echo "$(npm ci)"', True),
+        ("echo `pip install build`", True),
+        ("{ npm ci; }", True),
         ('echo "npm ci runs in the build job"', False),
+        ('echo "Built artifact; npm ci ran earlier"', False),
+        ("echo 'done && npm ci'", False),
+        ("# npm ci runs in the build job", False),
+        ("cat <<'EOF'\nnpm ci\nEOF", False),
+        ("cat <<EOF > notes.txt\npip install build\nEOF\necho done", False),
         ('npm publish "$1" --tag "$tag"', False),
         ("npm publish ./package.tgz", False),
     ],
 )
 def test_install_or_build_matches_commands_not_mentions(run, flagged):
-    assert bool(checker.INSTALL_OR_BUILD.search(run)) is flagged
+    assert bool(checker.install_or_build(run)) is flagged
 
 
 def test_catches_a_build_where_a_credential_can_be_minted(repo):

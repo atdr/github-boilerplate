@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -60,16 +61,105 @@ def triggers(workflow: dict) -> set[str]:
     return set()
 
 
-# A command, not a mention: at the start of a line or after a shell operator,
-# so `echo "npm ci runs in the build job"` passes. `npm pack` and `npm run`
-# run the package's own scripts. Variable assignments may come first
-# (`CI=true npm ci`), and so may a shell keyword (`if npm ci; then`). It knows
-# these commands only: a build behind make, a script or an action gets past.
-INSTALL_OR_BUILD = re.compile(
-    r"(?:^|[;&|(])\s*(?:(?:if|then|else|elif|do|while|until|!|time|exec|command|env)\s+|\w+=\S*\s+)*"
-    r"(?P<command>npm (?:ci|install|i|pack|run)\b|(?:python3? -m )?pip3? install|python3? -m build|uv (?:sync|build|pip)\b)",
-    re.MULTILINE,
-)
+# What counts is a command the shell runs, not text it prints: a step is split
+# into simple commands the way the shell would, with quoted strings, comments
+# and heredoc bodies left out, so `echo "npm ci ran earlier"` passes while a
+# $(...) or backtick substitution is still read. Assignments (`CI=true npm ci`),
+# shell keywords (`if npm ci; then`) and wrappers such as sudo or env may come
+# first. `npm pack` and `npm run` run the package's own scripts, and `uv run`
+# syncs the project unless told not to. It knows these commands only: a build
+# behind make, a script or an action gets past.
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "exec", "command", "env", "nohup"}
+# sudo's options that take a value, so the value is not read as the command.
+SUDO_VALUE_OPTIONS = {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"}
+OPERATORS = set(";&|()\n")
+ASSIGNMENT = re.compile(r"^\w+=")
+PYTHON = re.compile(r"^python(?:3(?:\.\d+)?)?$")
+PIP = re.compile(r"^pip(?:3(?:\.\d+)?)?$")
+SUBSTITUTION = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
+
+
+def strip_heredocs(script: str) -> str:
+    # A heredoc body is input to a command, not commands, so drop it.
+    lines, out, ends = script.split("\n"), [], []
+    for line in lines:
+        if ends:
+            if line.strip() == ends[0]:
+                ends.pop(0)
+            continue
+        out.append(line)
+        ends += [m.group(2) for m in HEREDOC.finditer(line)]
+    return "\n".join(out)
+
+
+def simple_commands(script: str) -> list[list[str]]:
+    script = strip_heredocs(script.replace("\\\n", " "))
+    lexer = shlex.shlex(script, posix=True, punctuation_chars=";&|()\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:  # unbalanced quotes: read it as plain words
+        tokens = script.split()
+    commands, current = [], []
+    for token in tokens:
+        if set(token) <= OPERATORS:
+            commands.append(current)
+            current = []
+        else:
+            current.append(token)
+    commands.append(current)
+    # A substitution runs wherever it sits, double quotes included; only
+    # single quotes make it text.
+    for match in SUBSTITUTION.finditer(re.sub(r"'[^']*'", "", script)):
+        commands += simple_commands(match.group(1) or match.group(2) or "")
+    return [c for c in commands if c]
+
+
+def skip_prefix(words: list[str]) -> list[str]:
+    while words:
+        word = words[0]
+        if word in KEYWORDS or ASSIGNMENT.match(word):
+            words = words[1:]
+        elif word == "sudo":
+            words = words[1:]
+            while words and words[0].startswith("-"):
+                words = words[2:] if words[0] in SUDO_VALUE_OPTIONS else words[1:]
+        elif word.startswith("-") and len(words) > 1:  # an option to time or env
+            words = words[1:]
+        else:
+            break
+    return words
+
+
+def install_or_build(script: str) -> str | None:
+    """The first dependency install or build a step runs, or None."""
+    for command in simple_commands(script):
+        words = skip_prefix(command)
+        while words:
+            name, rest = words[0], words[1:]
+            if name == "npm" and rest[:1] and rest[0] in {"ci", "install", "i", "pack", "run"}:
+                return " ".join(words[:2])
+            if PIP.match(name) and rest[:1] == ["install"]:
+                return " ".join(words[:2])
+            if PYTHON.match(name) and rest[:2] == ["-m", "build"]:
+                return " ".join(words[:3])
+            if PYTHON.match(name) and rest[:1] == ["-m"] and PIP.match(rest[1:2] and rest[1] or "") and rest[2:3] == ["install"]:
+                return " ".join(words[:4])
+            if name == "uv" and rest[:1] and rest[0] in {"sync", "build", "pip"}:
+                return " ".join(words[:2])
+            if name == "uv" and rest[:1] == ["run"]:
+                if "--no-sync" not in rest:
+                    return "uv run"
+                # Synced already: read what it runs.
+                words = rest[1:]
+                while words and words[0].startswith("-"):
+                    words = words[1:]
+                words = skip_prefix(words)
+                continue
+            break
+    return None
 
 
 def mints_credentials(permissions) -> bool:
@@ -159,13 +249,13 @@ def check_workflows(root: Path, f: Findings) -> None:
             if not mints_credentials(job.get("permissions", workflow.get("permissions"))):
                 continue
             for step in job.get("steps") or []:
-                match = INSTALL_OR_BUILD.search(str(step.get("run", "")))
-                if match:
+                command = install_or_build(str(step.get("run", "")))
+                if command:
                     f.add(
                         path,
                         "publish-build",
                         f"job {job_id!r} holds id-token: write and runs "
-                        f"{match.group('command')!r}; build in a job without "
+                        f"{command!r}; build in a job without "
                         "it, upload the result, and only publish here",
                     )
 

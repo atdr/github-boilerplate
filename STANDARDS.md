@@ -228,10 +228,13 @@ hand.
 
 `conventions.yml` fails a job that holds `id-token: write`, its own or the
 workflow's, and runs `npm ci`, `npm install`, `npm pack`, `npm run`,
-`pip install`, `python -m build` or `uv sync`, `uv build` or `uv pip`. A repo
-still on the single job layout goes red on the bump that brings the rule, since
-the publish workflows are copies a bump never updates. It knows those commands
-only: a build behind `make`, a script or an action gets past it.
+`pip install`, `python -m build`, `uv sync`, `uv build`, `uv pip` or a `uv run`
+without `--no-sync`. It reads each step as the shell would: a command after
+`sudo`, `env` or a shell keyword counts, and so does one inside `$(...)`, while
+text in quotes, comments and heredoc bodies does not. A repo still on the single
+job layout goes red on the bump that brings the rule, since the publish
+workflows are copies a bump never updates. It knows those commands only: a build
+behind `make`, a script or an action gets past it.
 
 Where a service has no OIDC (Cloudflare), the token is an environment secret
 limited to `main`, and the deploy job cannot write to the repo. An optional
