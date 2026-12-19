@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0](https://github.com/atdr/github-boilerplate/compare/v1.4.0...v1.5.0) (2026-12-19)
+
+
+### Features
+
+* **configure:** note missing repository profile parts in --diff ([#91](https://github.com/atdr/github-boilerplate/issues/91)) ([ea5b08a](https://github.com/atdr/github-boilerplate/commit/ea5b08ad448fecb2debe3a07eb66b889ec90e2ea))
+* **configure:** protect release tags with a tag ruleset ([#85](https://github.com/atdr/github-boilerplate/issues/85)) ([151f392](https://github.com/atdr/github-boilerplate/commit/151f392ea2a053b27075ae6d3c209d45c8180d05))
+
+
+### Bug Fixes
+
+* **deps:** Bump astral-sh/setup-uv in / ([#92](https://github.com/atdr/github-boilerplate/issues/92)) ([623292e](https://github.com/atdr/github-boilerplate/commit/623292ec3963bbf13888b23b0e93e01391456bb7))
+* **template:** run auto-merge on pull_request, not pull_request_target ([#93](https://github.com/atdr/github-boilerplate/issues/93)) ([0a93eb1](https://github.com/atdr/github-boilerplate/commit/0a93eb1df882d8adc5ca150d153da873954aa527))
+
 ## [1.4.0](https://github.com/atdr/github-boilerplate/compare/v1.3.0...v1.4.0) (2026-11-29)
 
 
