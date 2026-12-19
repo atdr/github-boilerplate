@@ -487,6 +487,12 @@ Settings, General, Social preview. Description, topics and homepage are set with
 `gh repo edit`. Those three are not tracked as files: GitHub's About box already
 holds them, and a copy in the repo would drift from it.
 
+`configure.sh <repo> --diff` notes each part a public repo is missing: no
+description, a topic count outside five to ten, no homepage while it publishes a
+package, or the repo's own URL as homepage, no custom social preview, and a
+README without the banner. These are `note:` lines, not drift, and never fail
+`--diff`, since `--apply` could fix none of them.
+
 ## Markdown
 
 markdownlint-cli2 and mdformat, both run by `markdown.yml`. mdformat owns
