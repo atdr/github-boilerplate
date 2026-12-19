@@ -11,9 +11,13 @@
 # bump: a PR left for review has auto-merge switched off, whatever an earlier
 # run did.
 #
-# Called from `pull_request_target`, which gives a Dependabot PR a token that
-# can write. Safe here because nothing from the PR is checked out or run: the
-# job reads the PR's metadata and nothing else.
+# Called from `pull_request`. A run Dependabot triggers gets a read-only token
+# unless the job asks for more, and this one asks for contents and
+# pull-requests write. Not `pull_request_target`: GitHub refuses that trigger
+# on public repos by default, so every run there ends in startup_failure. A
+# fork's PR runs its own copy, but with a read-only token, and the `if` below
+# skips the job for anyone but Dependabot. Nothing from the PR is checked out
+# or run: the job reads the PR's metadata and nothing else.
 name: dependabot-auto-merge
 
 on:
