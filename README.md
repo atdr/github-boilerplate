@@ -59,6 +59,10 @@ scripts/configure.sh atdr/my-package
 scripts/configure.sh atdr/my-package --apply
 ```
 
+A public repo with `auto-merge.yml` also needs an Actions policy allowing
+`pull_request_target` for that workflow, which `configure.sh` does not create
+yet. See "Adding auto-merge to a repo" in `STANDARDS.md`.
+
 Or call a reusable workflow directly:
 
 ```yaml

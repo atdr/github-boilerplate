@@ -279,7 +279,13 @@ read `vars` but not `secrets`.
   before merging the PR that adds `auto-merge.yml`. That merge changes
   `dependabot.yml`'s pins, Dependabot opens PRs within seconds, and a job that
   finds the repo setting still off leaves its PR for review, with nothing to run
-  it again. The setting does nothing until the workflow asks for it.
+  it again. The setting does nothing until the workflow asks for it. In a public
+  repo, also add the Actions policy that allows `pull_request_target` for
+  `.github/workflows/auto-merge.yml` before that merge, since `configure.sh`
+  does not create it yet:
+  `gh api -X POST repos/<owner>/<repo>/actions/policies --input policy.json`,
+  with `"enforcement": "active"`, a `workflow_path` condition including only
+  that file, and a `restrict_action_events` rule allowing `pull_request_target`.
 - **Never group security updates** [dependabot-security-group]. In philipsair a
   security group filtered a high advisory out of its own job and still reported
   success, so the alert sat open with nothing to show for it.
