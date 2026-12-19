@@ -259,6 +259,11 @@ read `vars` but not `secrets`.
   bump. GitHub disables scheduled workflows in a public repo with no activity
   for 60 days. CodeQL's default setup is not a workflow and still scans `main`
   within minutes of the merge.
+- **Auto-merge runs on `pull_request`, not `pull_request_target`.** GitHub
+  refuses `pull_request_target` on public repos unless an Actions policy allows
+  it, and from December 2026 every auto-merge run ended in `startup_failure`
+  with no job and no log. A run Dependabot triggers on `pull_request` still gets
+  a write token where the job asks for one, so no policy is loosened for it.
 - **CodeQL is not a gate.** Default setup analyzes some Dependabot PRs and skips
   others, reporting a neutral "configurations not found" with no analysis, and a
   ruleset that requires code scanning results blocks a merge whose results never
