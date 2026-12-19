@@ -60,6 +60,26 @@ def triggers(workflow: dict) -> set[str]:
     return set()
 
 
+# A command, not a mention: at the start of a line or after a shell operator,
+# so `echo "npm ci runs in the build job"` passes. `npm pack` and `npm run`
+# run the package's own scripts. Variable assignments may come first
+# (`CI=true npm ci`), and so may a shell keyword (`if npm ci; then`). It knows
+# these commands only: a build behind make, a script or an action gets past.
+INSTALL_OR_BUILD = re.compile(
+    r"(?:^|[;&|(])\s*(?:(?:if|then|else|elif|do|while|until|!|time|exec|command|env)\s+|\w+=\S*\s+)*"
+    r"(?P<command>npm (?:ci|install|i|pack|run)\b|(?:python3? -m )?pip3? install|python3? -m build|uv (?:sync|build|pip)\b)",
+    re.MULTILINE,
+)
+
+
+def mints_credentials(permissions) -> bool:
+    # A job without its own block inherits the workflow's; write-all grants
+    # id-token too.
+    if permissions == "write-all":
+        return True
+    return isinstance(permissions, dict) and permissions.get("id-token") == "write"
+
+
 def check_workflows(root: Path, f: Findings) -> None:
     workflows = root / ".github" / "workflows"
     if not workflows.is_dir():
@@ -130,6 +150,23 @@ def check_workflows(root: Path, f: Findings) -> None:
                         "pending runs on main; key it by github.run_id there, "
                         "e.g. ${{ github.workflow }}-${{ github.event_name == "
                         "'pull_request' && github.ref || github.run_id }}",
+                    )
+
+        # A job that can mint a registry credential runs no dependency's
+        # install scripts and no build backend: a build job packs, and the
+        # publish job only publishes what it downloaded.
+        for job_id, job in (workflow.get("jobs") or {}).items():
+            if not mints_credentials(job.get("permissions", workflow.get("permissions"))):
+                continue
+            for step in job.get("steps") or []:
+                match = INSTALL_OR_BUILD.search(str(step.get("run", "")))
+                if match:
+                    f.add(
+                        path,
+                        "publish-build",
+                        f"job {job_id!r} holds id-token: write and runs "
+                        f"{match.group('command')!r}; build in a job without "
+                        "it, upload the result, and only publish here",
                     )
 
         # A types override would split the one commit type list in two.
