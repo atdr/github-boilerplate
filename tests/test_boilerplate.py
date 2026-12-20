@@ -591,19 +591,6 @@ def test_catches_a_placeholder_copied_by_hand(repo):
     assert "placeholders" in rules(repo)
 
 
-# A command, not a mention: at the start of a line or after a shell operator,
-# so `echo "npm ci runs in the build job"` passes. `npm pack` and `npm run`
-# run the package's own scripts. Variable assignments may come first
-# (`CI=true npm ci`), and so may a shell keyword (`if npm ci; then`).
-INSTALL_OR_BUILD = re.compile(
-    r"(?:^|[;&|(])\s*(?:(?:if|then|else|elif|do|while|until|!|time|exec|command|env)\s+|\w+=\S*\s+)*(?:npm (?:ci|install|i|pack|run)\b|(?:python3? -m )?pip3? install|python3? -m build|uv (?:sync|build|pip)\b)",
-    re.MULTILINE,
-)
-WORKFLOWS = sorted(
-    [*ROOT.glob(".github/workflows/*.yml"), *ROOT.glob("template/*/.github/workflows/*.yml")]
-)
-
-
 PUBLISHERS = {
     "template/node/.github/workflows/publish-release.yml": "publish",
     "template/node/.github/workflows/publish-prerelease.yml": "publish-prerelease",
@@ -613,8 +600,8 @@ PUBLISHERS = {
 
 @pytest.mark.parametrize("path, job", PUBLISHERS.items())
 def test_publishing_jobs_are_checked(path, job):
-    # The guard below skips any job without id-token: write, so the job that
-    # actually publishes must be one that holds it.
+    # The publish-build rule skips any job without id-token: write, so the
+    # job that actually publishes must be one that holds it.
     jobs = yaml.safe_load((ROOT / path).read_text())["jobs"]
     assert jobs[job]["permissions"] == {"id-token": "write"}
 
@@ -638,25 +625,99 @@ def test_publishing_jobs_are_checked(path, job):
         ("env CI=1 npm ci", True),
         ("pip3 install build", True),
         ("NODE_ENV=production HUSKY=0 npm install", True),
+        ("sudo pip install -r requirements.txt", True),
+        ("sudo -u runner -E npm ci", True),
+        ("uv run python -m build", True),
+        ("uv run --no-sync python -m build", True),
+        ("uv run --no-sync twine check dist/*", False),
+        ("npm  ci", True),
+        ("npm\tci", True),
+        ("python3.13 -m build", True),
+        ("pip3.13 install build", True),
+        ("npm \\\n  ci", True),
+        ('echo "$(npm ci)"', True),
+        ("echo `pip install build`", True),
+        ("{ npm ci; }", True),
+        # Second review round: shell context.
+        ("cat <<EOF\n$(npm ci)\nEOF", True),
+        ("cat <<'EOF'\n$(npm ci)\nEOF", False),
+        ("echo '<<EOF'\nnpm ci", True),
+        ("echo x # <<EOF\nnpm ci", True),
+        ("echo ready # note\nnpm ci", True),
+        ("echo ';' npm ci", False),
+        ('echo "" npm ci', False),
+        ("# $(npm ci)", False),
+        ('echo "\\$(npm ci)"', False),
+        ("echo \"'$(npm ci)'\"", True),
+        ("cat <<-EOF\n\tpip install build\n\tEOF\nnpm publish x.tgz", False),
+        ("npm ci 2>&1 | tee log", True),
+        ('out=$(echo "$(npm ci)")', True),
+        # Third round: options before the command.
+        ("env -u CI npm ci", True),
+        ("env -C pkg npm ci", True),
+        ("env -S 'npm ci'", True),
+        ("timeout 10m npm ci", True),
+        ("npm --prefix . ci", True),
+        ("npm --silent publish x.tgz", False),
+        ("pip --disable-pip-version-check install build", True),
+        ("python -I -m build", True),
+        ("python -mbuild", True),
+        ("python setup.py sdist", True),
+        ("uv --project . sync", True),
+        ("uv run --no-sync --with build python -m build", True),
+        ("uv run --no-sync --directory pkg python -m build", True),
+        ("uv run --no-sync --directory pkg twine check dist/*", False),
+        ("uvx twine check dist/*", True),
+        ("command -v npm", False),
+        # Fourth round.
+        ('echo "$(( $(npm ci >/dev/null; echo 1) ))"', True),
+        ("echo $(( $(npm ci >/dev/null; echo 1) ))", True),
+        ("cat <<EOF\n$(\nnpm ci\n)\nEOF", True),
+        ('cat <<< "ready"\nnpm ci', True),
+        ("npm ci>build.log", True),
+        (">build.log npm ci", True),
+        ("2>&1 npm ci", True),
+        ("echo hi > npm ci", False),
+        ("diff <(npm ci) x", True),
+        ("uv run -- python release.py --no-sync", True),
+        ("uv run --no-sync -- echo --with", False),
+        ("npm --prefix install publish ./package.tgz", False),
+        ("npm --silent publish --tag test ./package.tgz", False),
+        # Fifth round.
+        ('cat <<"END TEXT"\nnotes\nEND TEXT\nnpm ci', True),
+        ('cat <<"END TEXT"\nnpm ci\nEND TEXT', False),
+        ("cat <<END\\ TEXT\nnpm ci\nEND TEXT\nnpm publish x.tgz", False),
         ('echo "npm ci runs in the build job"', False),
+        ('echo "Built artifact; npm ci ran earlier"', False),
+        ("echo 'done && npm ci'", False),
+        ("# npm ci runs in the build job", False),
+        ("cat <<'EOF'\nnpm ci\nEOF", False),
+        ("cat <<EOF > notes.txt\npip install build\nEOF\necho done", False),
         ('npm publish "$1" --tag "$tag"', False),
         ("npm publish ./package.tgz", False),
     ],
 )
 def test_install_or_build_matches_commands_not_mentions(run, flagged):
-    assert bool(INSTALL_OR_BUILD.search(run)) is flagged
+    assert bool(checker.install_or_build(run)) is flagged
 
 
-@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.relative_to(ROOT).as_posix())
-def test_no_install_or_build_where_a_credential_can_be_minted(path):
-    # A job that can mint a registry credential runs no dependency's install
-    # scripts and no build backend: a build job packs, the publish job only
-    # publishes what it downloaded (STANDARDS.md, Publishing).
-    for name, job in yaml.safe_load(path.read_text())["jobs"].items():
-        if (job.get("permissions") or {}).get("id-token") != "write":
-            continue
-        for step in job.get("steps", []):
-            assert not INSTALL_OR_BUILD.search(step.get("run", "")), (name, step)
+def test_catches_a_build_where_a_credential_can_be_minted(repo):
+    # The single job layout from before the build/publish split.
+    def build_in_publish(w):
+        w["jobs"]["publish"]["steps"].insert(0, {"run": "npm ci"})
+
+    edit_yaml(repo / ".github/workflows/publish-release.yml", build_in_publish)
+    assert "publish-build" in rules(repo)
+
+
+@pytest.mark.parametrize("permissions", [{"id-token": "write"}, "write-all"])
+def test_catches_a_build_under_workflow_level_id_token(repo, permissions):
+    def build_in_inheriting_job(w):
+        w["permissions"] = permissions
+        del w["jobs"]["build"]["permissions"]
+
+    edit_yaml(repo / ".github/workflows/publish-release.yml", build_in_inheriting_job)
+    assert "publish-build" in rules(repo)
 
 
 def test_prerelease_runs_queue_per_version():
