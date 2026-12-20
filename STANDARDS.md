@@ -297,30 +297,11 @@ read `vars` but not `secrets`.
   before merging the PR that adds `auto-merge.yml`. That merge changes
   `dependabot.yml`'s pins, Dependabot opens PRs within seconds, and a job that
   finds the repo setting still off leaves its PR for review, with nothing to run
-  it again. The setting does nothing until the workflow asks for it. In a public
-  repo, also add the Actions policy that allows `pull_request_target` for
-  `.github/workflows/auto-merge.yml` before that merge, since `configure.sh`
-  does not create it yet. Send this body to
-  `gh api -X POST repos/<owner>/<repo>/actions/policies --input -`:
-
-  ```json
-  {
-    "name": "auto-merge: allow pull_request_target",
-    "enforcement": "active",
-    "conditions": {
-      "workflow_path": {
-        "include": [".github/workflows/auto-merge.yml"],
-        "exclude": []
-      }
-    },
-    "rules": [
-      {
-        "type": "restrict_action_events",
-        "parameters": { "allowed_events": ["pull_request_target"] }
-      }
-    ]
-  }
-  ```
+  it again. The setting does nothing until the workflow asks for it. A public
+  repo also needs the Actions policy in
+  `settings/actions-policy-auto-merge.json` before that merge, or the first runs
+  end in `startup_failure`. `configure.sh --apply` creates it in every public
+  repo, so running it before the merge covers that.
 
 - **Never group security updates** [dependabot-security-group]. In philipsair a
   security group filtered a high advisory out of its own job and still reported
@@ -399,6 +380,7 @@ workflow can open or approve a PR it was not built to.
 | CodeQL default setup                | On (public repos)          |
 | Ruleset `main`                      | See below (public repos)   |
 | Ruleset `release tags`              | See below (public repos)   |
+| Actions policy for `auto-merge.yml` | See below (public repos)   |
 
 The ruleset (`settings/ruleset-main.json`) blocks deletion and force pushes,
 requires linear history, a PR with resolved conversations and squash merge, and
@@ -452,6 +434,18 @@ check names its old workflows reported, and blocks every merge once those checks
 are gone. `--diff` reports it as drift. `--apply` warns and prints the command
 that removes it, but leaves it in place, since it can hold settings the ruleset
 does not.
+
+**`auto-merge.yml` may run on `pull_request_target`.** GitHub blocks that event
+in public repos unless an Actions policy allows it, so every public repo gets
+the policy in `settings/actions-policy-auto-merge.json`, which allows that event
+for that one workflow (see Auto-merge above for why it is that event). A repo
+gets it before it has `auto-merge.yml`, so the policy is in place when the PR
+adding it merges; it does nothing where the file is absent. `configure.sh` finds
+it by name, creates it where it is missing and otherwise updates it in place;
+`--diff` reports it missing, or where its enforcement, workflow paths or rules
+differ. A private repo gets none, since the block does not apply there, and
+neither does a repo whose `auto-merge.yml` still runs on `pull_request`, where a
+policy allowing only `pull_request_target` would stop it.
 
 **The publishing environments' branch policy is the only guard.** The publish
 workflows add no branch check of their own, so `npm-release` and `pypi` must

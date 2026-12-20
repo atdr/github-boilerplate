@@ -37,7 +37,8 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
   (`job.workflow_sha`) rather than copying it into each repo.
 - `settings/` holds the repository settings as data: merge types and the Actions
   token (`repository.json`, `actions-workflow.json`), security features, the
-  branch ruleset and the release tag ruleset. `configure.sh` sends them,
+  branch ruleset, the release tag ruleset and the Actions policy that lets
+  `auto-merge.yml` run on `pull_request_target`. `configure.sh` sends them,
   requiring each gate only where the repo has the workflow that reports it
   (`scripts/ruleset.jq`); `--diff` reports drift from them.
 
