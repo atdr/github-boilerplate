@@ -82,7 +82,18 @@ jobs:
           failed=0
           poll=${POLL_SECONDS:-30}
           limit=${WAIT_SECONDS:-600}
-          waited=0
+          # By the clock, so the API calls of every round count too, not just
+          # the sleeps; otherwise a long wait could reach the job's timeout.
+          start=$(date +%s)
+          # Copilot's latest review of PR $1 as "<state> <commit>", empty for
+          # none. Reviews come oldest first, so the last line is the latest.
+          latest_review() {
+            local reviews
+            reviews=$(gh api --paginate "repos/$REPO/pulls/$1/reviews?per_page=100" \
+              --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]")
+                | "\(.state) \(.commit_id)"') || return
+            printf '%s\n' "$reviews" | tail -n 1
+          }
           # Read from the API, the same for both triggers.
           default_branch=$(gh api "repos/$REPO" --jq .default_branch)
           [ -n "$default_branch" ] || exit 1
@@ -114,15 +125,11 @@ jobs:
               [ "$enabled_by" = - ] || continue
 
               # Per PR, so one failed call never stops the rest of the sweep.
-              # Reviews come oldest first, so the last line is Copilot's latest.
-              if ! reviews=$(gh api --paginate "repos/$REPO/pulls/$number/reviews?per_page=100" \
-                --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]")
-                  | "\(.state) \(.commit_id)"'); then
+              if ! latest=$(latest_review "$number"); then
                 echo "::warning::#$number: could not read its reviews"
                 failed=1
                 continue
               fi
-              latest=$(printf '%s\n' "$reviews" | tail -n 1)
               if [ "$latest" != "APPROVED $head_sha" ]; then
                 # Copilot's review runs as a check run on the head commit. While
                 # one has not completed, the sweep waits for its verdict. Only a
@@ -133,10 +140,19 @@ jobs:
                   --jq '[.check_runs[] | select(.status != "completed")] | length'); then
                   echo "::warning::#$number: could not tell whether Copilot is still reviewing it"
                   failed=1
+                  continue
                 elif [ "$running" != 0 ]; then
                   pending="$pending #$number"
+                  continue
                 fi
-                continue
+                # No review running: one may have finished between the two
+                # reads, so read the reviews once more before passing it over.
+                if ! latest=$(latest_review "$number"); then
+                  echo "::warning::#$number: could not read its reviews"
+                  failed=1
+                  continue
+                fi
+                [ "$latest" = "APPROVED $head_sha" ] || continue
               fi
 
               # Merge only once GitHub reports the PR mergeable with its required
@@ -199,12 +215,15 @@ jobs:
               fi
             done 3< <(printf '%s\n' "$prs")
             [ -n "$pending" ] || break
+            waited=$(($(date +%s) - start))
             if [ "$waited" -ge "$limit" ]; then
               echo "::notice::Copilot is still reviewing$pending after ${waited}s; the hourly sweep looks again"
               break
             fi
-            echo "Copilot is still reviewing$pending; looking again in ${poll}s"
-            sleep "$poll"
-            waited=$((waited + poll))
+            # Never past the limit, however long the round took.
+            nap=$poll
+            [ "$nap" -le $((limit - waited)) ] || nap=$((limit - waited))
+            echo "Copilot is still reviewing$pending; looking again in ${nap}s"
+            sleep "$nap"
           done
           exit "$failed"
