@@ -120,6 +120,14 @@ elif parts[:1] == ["environments"]:
         save()
     else:
         sys.exit(99)
+elif rest == "/actions/policies" and method == "GET":
+    # The auto-merge policy is already there and matches, so it stays out of
+    # what these tests check.
+    out({{"total_count": 1, "policies": [{{"id": 1, "name": json.load(open({policy!r}))["name"]}}]}})
+elif rest == "/actions/policies/1" and method == "GET":
+    out(dict(json.load(open({policy!r})), id=1))
+elif rest == "/actions/policies/1" and method == "PUT":
+    pass
 elif method == "GET":
     not_found()
 """
@@ -147,6 +155,7 @@ def fake(tmp_path):
         FAKE_GH.format(
             python=sys.executable,
             repository=str(SETTINGS / "repository.json"),
+            policy=str(SETTINGS / "actions-policy-auto-merge.json"),
             workflow=str(SETTINGS / "actions-workflow.json"),
             tags=str(SETTINGS / "ruleset-tags.json"),
         )
