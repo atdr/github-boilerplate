@@ -3,6 +3,8 @@ checked statically, and by running the sweep against a fake `gh`."""
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -103,13 +105,13 @@ if [ "$1" = api ]; then
 		repos/*/pulls\?*)
 			case "$arg" in
 			*"base=main&"*) cat "$FAKE/prs" ;;
-			# Whether an open PR targets the merged branch: none unless a test says.
-			*"base=feat/x&"*)
-				[ ! -f "$FAKE/stacked-fail" ] || exit 1
-				if [ -f "$FAKE/stacked" ]; then echo 1; else echo 0; fi
-				;;
 			*) echo "wrong base: $arg" >&2; exit 1 ;;
 			esac
+			;;
+		# Whether an open PR targets the merged branch: none unless a test says.
+		"repos/$REPO/pulls")
+			[ ! -f "$FAKE/stacked-fail" ] || exit 1
+			if [ -f "$FAKE/stacked" ]; then echo 1; else echo 0; fi
 			;;
 		repos/*/git/refs/heads/*)
 			[ ! -f "$FAKE/delete-fail" ] || exit 1
@@ -131,6 +133,7 @@ fi
 [ ! -f "$FAKE/fail" ]
 """
 
+JQ_DIR = os.path.dirname(shutil.which("jq") or "/usr/bin/jq")
 HEAD = "a" * 40
 OLD = "b" * 40
 
@@ -160,7 +163,8 @@ def sweep(tmp_path: Path, prs: list[str], reviews: dict[int, list[str]], fail: b
     result = subprocess.run(
         # How GitHub runs a `run:` step on Linux.
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(tmp_path / "sweep.sh")],
-        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "FAKE": str(tmp_path), "REPO": REPO,
+        # jq as on the runner, where ubuntu-latest has it.
+        env={"PATH": f"{bin_dir}:{JQ_DIR}:/usr/bin:/bin", "FAKE": str(tmp_path), "REPO": REPO,
              "OWNER": OWNER},
         capture_output=True, text=True,
     )
@@ -170,6 +174,10 @@ def sweep(tmp_path: Path, prs: list[str], reviews: dict[int, list[str]], fail: b
 
 def merge(number: int, sha: str = HEAD) -> str:
     return f"pr merge --squash --match-head-commit {sha} --repo {REPO} {number}"
+
+
+def stacked_lookup(ref: str = "feat/x") -> str:
+    return f"api -X GET repos/{REPO}/pulls -f state=open -f base={ref} -f per_page=1 --jq length"
 
 
 def test_each_merge_starts_ci_and_checks_on_the_default_branch(tmp_path):
@@ -183,7 +191,7 @@ def test_each_merge_starts_ci_and_checks_on_the_default_branch(tmp_path):
         f"workflow run checks.yml --ref main --repo {REPO}",
         f"pr view 1 --repo {REPO} --json mergeCommit --jq .mergeCommit.oid",
         f"api repos/{REPO}/commits/main --jq .sha",
-        f"api repos/{REPO}/pulls?state=open&base=feat/x&per_page=1 --jq length",
+        stacked_lookup(),
         DELETE,
     ]
     assert "::warning" not in result.stdout
@@ -203,6 +211,17 @@ def test_a_failed_branch_delete_never_skips_the_dispatches(tmp_path, broken):
     assert f"workflow run ci.yml --ref main --repo {REPO}" in calls
     assert f"workflow run checks.yml --ref main --repo {REPO}" in calls
     assert "::warning::#1: merged, but could not" in result.stdout
+
+
+def test_a_branch_name_is_encoded(tmp_path):
+    # Unencoded, `#1` would end the path and delete `feat/x` instead, and `&`
+    # would cut the lookup's base short.
+    ref = "feat/x&y#1"
+    result, _ = sweep(tmp_path, [pr(1, ref=ref)], {1: [f"APPROVED {HEAD}"]})
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert stacked_lookup(ref) in calls
+    assert f"api -X DELETE repos/{REPO}/git/refs/heads/feat/x%26y%231 --silent" in calls
 
 
 def test_a_branch_another_pr_targets_is_kept(tmp_path):

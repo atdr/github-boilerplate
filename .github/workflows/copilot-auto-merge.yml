@@ -145,13 +145,17 @@ jobs:
               # does it. Last, and apart from the merge, so a failed delete
               # never skips the dispatches. Kept while an open PR targets the
               # branch, as a stacked one does, which deleting it would close.
-              if ! stacked=$(gh api "repos/$REPO/pulls?state=open&base=$head_ref&per_page=1" \
-                --jq length); then
+              # A branch name may hold `&`, `#` or `?`, so it is encoded: as a
+              # -f field in the query, and by jq in the path, keeping slashes.
+              # Unencoded, `feat/x#1` would delete `feat/x`.
+              ref_path=$(jq -rn --arg b "$head_ref" '$b | @uri | gsub("%2F"; "/")')
+              if ! stacked=$(gh api -X GET "repos/$REPO/pulls" -f state=open \
+                -f base="$head_ref" -f per_page=1 --jq length); then
                 echo "::warning::#$number: merged, but could not tell whether a PR targets $head_ref, so kept it"
                 failed=1
               elif [ "$stacked" != 0 ]; then
                 echo "::notice::#$number: kept $head_ref, which an open PR targets"
-              elif ! gh api -X DELETE "repos/$REPO/git/refs/heads/$head_ref" --silent; then
+              elif ! gh api -X DELETE "repos/$REPO/git/refs/heads/$ref_path" --silent; then
                 echo "::warning::#$number: merged, but could not delete $head_ref"
                 failed=1
               fi
