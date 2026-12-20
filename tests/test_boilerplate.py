@@ -893,3 +893,17 @@ def test_catches_a_uv_entry_that_misses_the_root_lock(tmp_path):
         "  - package-ecosystem: github-actions",
     ))
     assert "dependabot-uv" in rules(root)
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [".github/workflows/auto-merge.yml", "template/core/.github/workflows/auto-merge.yml"],
+)
+def test_auto_merge_runs_the_default_branch_copy(caller):
+    # pull_request would run the PR's own copy of the caller with a write
+    # token, and a Dependabot PR edits that copy's reusable-workflow pin, so
+    # a bump would run unreviewed code with write access (#93, reverted).
+    workflow = yaml.safe_load((ROOT / caller).read_text())
+    # PyYAML reads a bare `on:` as True.
+    on = workflow.get("on", workflow.get(True))
+    assert set(on) == {"pull_request_target"}
