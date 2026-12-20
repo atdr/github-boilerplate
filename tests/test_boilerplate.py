@@ -683,6 +683,10 @@ def test_publishing_jobs_are_checked(path, job):
         ("uv run --no-sync -- echo --with", False),
         ("npm --prefix install publish ./package.tgz", False),
         ("npm --silent publish --tag test ./package.tgz", False),
+        # Fifth round.
+        ('cat <<"END TEXT"\nnotes\nEND TEXT\nnpm ci', True),
+        ('cat <<"END TEXT"\nnpm ci\nEND TEXT', False),
+        ("cat <<END\\ TEXT\nnpm ci\nEND TEXT\nnpm publish x.tgz", False),
         ('echo "npm ci runs in the build job"', False),
         ('echo "Built artifact; npm ci ran earlier"', False),
         ("echo 'done && npm ci'", False),

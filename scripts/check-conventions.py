@@ -254,9 +254,15 @@ def _scan(s: str, i: int, nested: bool) -> tuple[list[list[str]], int]:
             i += strip_tabs
             while i < n and s[i] in " \t":
                 i += 1
+            # The delimiter is one shell word: quoted parts may hold spaces.
             j = i
             while j < n and s[j] not in " \t\n;&|()<>":
-                j += 1
+                if s[j] in "'\"":
+                    close = s.find(s[j], j + 1)
+                    j = n if close < 0 else close + 1
+                else:
+                    j += 2 if s[j] == "\\" else 1
+            j = min(j, n)
             raw = s[i:j]
             heredocs.append((re.sub(r"[\"'\\]", "", raw), not re.search(r"[\"'\\]", raw), strip_tabs))
             i = j
