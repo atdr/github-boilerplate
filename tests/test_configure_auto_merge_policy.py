@@ -114,6 +114,9 @@ elif parts[:2] == ["actions", "policies"]:
         elif method == "PUT":
             match[0].update(body())
             save()
+        elif method == "DELETE":
+            policies.remove(match[0])
+            save()
         else:
             sys.exit(99)
     else:
@@ -127,7 +130,12 @@ ON_PULL_REQUEST = (
     "# Not pull_request_target: this copy runs the PR's own workflow.\n"
     "on:\n"
     "  pull_request:\n"
+    "jobs:\n"
+    "  merge:\n"
+    "    name: pull_request_target is blocked here\n"
 )
+# Both events: the policy would still stop its pull_request runs.
+ON_BOTH = "on: [pull_request, pull_request_target]\njobs: {}\n"
 
 
 def live(policy_id: int = 4, **changes) -> dict:
@@ -247,20 +255,43 @@ def test_dry_run_says_what_it_would_send_and_changes_nothing(fake):
     assert not any(c.startswith("api -X") for c in calls)
 
 
-@pytest.mark.parametrize(
-    ("visibility", "auto_merge"),
-    [
-        # GitHub's default block applies to public repos only.
-        ("private", TEMPLATE_AUTO_MERGE),
-        # A policy allowing only pull_request_target would stop this one.
-        ("public", ON_PULL_REQUEST),
-    ],
-)
-def test_no_policy_where_none_is_needed(fake, visibility, auto_merge):
+def test_no_policy_in_a_private_repo(fake):
+    # GitHub's default block applies to public repos only.
     for args in (("--diff",), ("--apply",)):
-        result, calls = configure(fake, [], *args, visibility=visibility, auto_merge=auto_merge)
+        result, calls = configure(fake, [], *args, visibility="private")
         assert result.returncode == 0, result.stdout + result.stderr
         assert not any("actions/policies" in c for c in calls)
+
+
+@pytest.mark.parametrize("auto_merge", [ON_PULL_REQUEST, ON_BOTH], ids=["pull_request", "both"])
+def test_no_policy_where_auto_merge_runs_on_pull_request(fake, auto_merge):
+    # A policy allowing only pull_request_target would stop this workflow.
+    for args in (("--diff",), ("--apply",)):
+        result, calls = configure(fake, [], *args, auto_merge=auto_merge)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert policy_writes(calls) == []
+
+
+@pytest.mark.parametrize("auto_merge", [ON_PULL_REQUEST, ON_BOTH], ids=["pull_request", "both"])
+def test_apply_removes_a_policy_that_blocks_auto_merge(fake, auto_merge):
+    # Sent before auto-merge.yml existed, then the repo added a pull_request one.
+    other = live(policy_id=2, name="something else")
+    result, _ = configure(fake, [other, live()], "--diff", auto_merge=auto_merge)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"  actions policy {POLICY['name']}: present -> removed" in result.stdout
+    result, calls = configure(fake, None, "--apply")
+    assert result.returncode == 0, result.stderr
+    assert policy_writes(calls) == ["api -X DELETE repos/example/repo/actions/policies/4 --silent"]
+    assert json.loads((fake / "state.json").read_text())["policies"] == [other]
+    result, _ = configure(fake, None, "--diff")
+    assert result.returncode == 0, result.stdout
+
+
+def test_stops_where_the_events_cannot_be_read(fake):
+    result, calls = configure(fake, [], "--apply", auto_merge="on: {pull_request_target: {}}\n")
+    assert result.returncode == 1
+    assert "cannot tell which events .github/workflows/auto-merge.yml runs on" in result.stderr
+    assert not any(c.startswith("api -X") for c in calls)
 
 
 def test_public_repo_without_auto_merge_still_gets_the_policy(fake):

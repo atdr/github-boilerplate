@@ -96,9 +96,9 @@ tag_ruleset_drift() {
 # its name in settings/actions-policy-auto-merge.json. Sent to every public
 # repo, so it is already there when the PR adding auto-merge.yml merges; it
 # covers only that path, so it does nothing where the file is absent. The
-# default block does not apply to private repos, and a repo whose
-# auto-merge.yml still runs on pull_request gets none, since a policy allowing
-# only pull_request_target would stop it.
+# default block does not apply to private repos. A public repo whose
+# auto-merge.yml runs on pull_request gets none, and loses one it has, since a
+# policy allowing only pull_request_target would stop that workflow.
 auto_merge_policy_file=$settings/actions-policy-auto-merge.json
 
 # The policy's id, empty where the repo has none. The list answers an object
@@ -137,6 +137,17 @@ auto_merge_policy_drift() {
 		shape as $live | $want[0] | shape | to_entries[]
 		| select($live[.key] != .value)
 		| "  actions policy \($name) \(.key): \($live[.key] | tojson) -> \(.value | tojson)"'
+}
+
+# One line where the repo still has the policy although its auto-merge.yml
+# runs on pull_request, which the policy blocks.
+auto_merge_policy_stale() {
+	local id
+	id=$(auto_merge_policy_id) || return
+	if [ -n "$id" ]; then
+		echo "  actions policy $(jq -r .name "$auto_merge_policy_file"): present ->" \
+			"removed, since auto-merge.yml runs on pull_request, which it blocks"
+	fi
 }
 
 # A repo running release-please lets Actions open PRs, because release-please
@@ -203,12 +214,28 @@ $stem gate
 		esac
 		;;
 	.github/workflows/auto-merge.yml)
-		# Outside a comment, so a workflow on pull_request that only mentions
-		# the other event still counts as on pull_request. grep reads all its
-		# input here, unlike grep -q, so the pipe never breaks under pipefail.
-		if ! printf '%s\n' "$decoded" | grep -E '^[^#]*pull_request_target' >/dev/null; then
-			auto_merge_on_pull_request=true
-		fi
+		# Read from its top level on:, so an event named only in a comment, a
+		# name or a step never counts. A declaration the awk script cannot
+		# read prints `?...`; stop rather than guess, since a wrong guess
+		# either blocks the workflow or withholds the policy it needs.
+		triggers=$(printf '%s\n' "$decoded" | awk -f "$here/scripts/workflow-triggers.awk")
+		case "
+$triggers
+" in
+		*"
+?"*)
+			# Only where the answer is used: a private repo gets no policy.
+			if [ "$visibility" = public ]; then
+				echo "cannot tell which events $path runs on:" >&2
+				printf '%s\n' "$triggers" | sed -n 's/^?/  /p' >&2
+				echo "Write on: as one event, a one line list or a block, then rerun." >&2
+				exit 1
+			fi
+			;;
+		*"
+pull_request
+"*) auto_merge_on_pull_request=true ;;
+		esac
 		;;
 	esac
 	all_workflows="${all_workflows:-}$decoded
@@ -275,10 +302,14 @@ if [ "$visibility" = public ] && [ -n "$gates" ]; then
 else
 	auto_merge=false
 fi
-if [ "$visibility" = public ] && [ "$auto_merge_on_pull_request" = false ]; then
-	needs_auto_merge_policy=true
-else
-	needs_auto_merge_policy=false
+needs_auto_merge_policy=false
+drops_auto_merge_policy=false
+if [ "$visibility" = public ]; then
+	if [ "$auto_merge_on_pull_request" = true ]; then
+		drops_auto_merge_policy=true
+	else
+		needs_auto_merge_policy=true
+	fi
 fi
 jq --argjson auto_merge "$auto_merge" '. + {allow_auto_merge: $auto_merge}' \
 	"$settings/repository.json" >"$repository_settings"
@@ -467,6 +498,8 @@ if [ "$mode" = --diff ]; then
 	policy=
 	if [ "$needs_auto_merge_policy" = true ]; then
 		policy=$(auto_merge_policy_drift)
+	elif [ "$drops_auto_merge_policy" = true ]; then
+		policy=$(auto_merge_policy_stale)
 	fi
 	environment_drift=
 	for name in npm-release pypi; do
@@ -621,6 +654,13 @@ $workflows
 		else
 			run gh api -X POST "repos/$repo/actions/policies" --silent \
 				--input "$auto_merge_policy_file"
+		fi
+	elif [ "$drops_auto_merge_policy" = true ]; then
+		existing=$(auto_merge_policy_id)
+		if [ -n "$existing" ]; then
+			echo "removes Actions policy \"$(jq -r .name "$auto_merge_policy_file")\":" \
+				"auto-merge.yml runs on pull_request, which it blocks"
+			run gh api -X DELETE "repos/$repo/actions/policies/$existing" --silent
 		fi
 	fi
 	if [ "$auto_merge" = true ]; then
