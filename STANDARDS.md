@@ -444,11 +444,12 @@ adding it merges; it does nothing where the file is absent. `configure.sh` finds
 it by name, creates it where it is missing and otherwise updates it in place;
 `--diff` reports it missing, or where its enforcement, workflow paths or rules
 differ. A private repo gets none, since the block does not apply there, and
-neither does a repo whose `auto-merge.yml` runs on `pull_request`, alone or
-beside `pull_request_target`, where a policy allowing only `pull_request_target`
-would stop it; `configure.sh` removes the policy there, and `--diff` reports it
-as present. It reads the events from the workflow's top level `on:`, and stops
-where it cannot read them for certain rather than guess.
+neither does a repo whose `auto-merge.yml` runs on any other event, such as
+`pull_request`, alone or beside `pull_request_target`, where a policy allowing
+only `pull_request_target` would stop those runs; `configure.sh` removes the
+policy there, and `--diff` reports it as present. It reads the events from the
+workflow's top level `on:`, and stops where it cannot read them for certain
+rather than guess.
 
 **The publishing environments' branch policy is the only guard.** The publish
 workflows add no branch check of their own, so `npm-release` and `pypi` must

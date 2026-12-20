@@ -136,6 +136,8 @@ ON_PULL_REQUEST = (
 )
 # Both events: the policy would still stop its pull_request runs.
 ON_BOTH = "on: [pull_request, pull_request_target]\njobs: {}\n"
+# Any event besides pull_request_target: the policy would block manual runs.
+ON_DISPATCH = "on:\n- pull_request_target\n- workflow_dispatch\njobs: {}\n"
 
 
 def live(policy_id: int = 4, **changes) -> dict:
@@ -263,7 +265,9 @@ def test_no_policy_in_a_private_repo(fake):
         assert not any("actions/policies" in c for c in calls)
 
 
-@pytest.mark.parametrize("auto_merge", [ON_PULL_REQUEST, ON_BOTH], ids=["pull_request", "both"])
+@pytest.mark.parametrize(
+    "auto_merge", [ON_PULL_REQUEST, ON_BOTH, ON_DISPATCH], ids=["pull_request", "both", "workflow_dispatch"]
+)
 def test_no_policy_where_auto_merge_runs_on_pull_request(fake, auto_merge):
     # A policy allowing only pull_request_target would stop this workflow.
     for args in (("--diff",), ("--apply",)):
@@ -272,7 +276,9 @@ def test_no_policy_where_auto_merge_runs_on_pull_request(fake, auto_merge):
         assert policy_writes(calls) == []
 
 
-@pytest.mark.parametrize("auto_merge", [ON_PULL_REQUEST, ON_BOTH], ids=["pull_request", "both"])
+@pytest.mark.parametrize(
+    "auto_merge", [ON_PULL_REQUEST, ON_BOTH, ON_DISPATCH], ids=["pull_request", "both", "workflow_dispatch"]
+)
 def test_apply_removes_a_policy_that_blocks_auto_merge(fake, auto_merge):
     # Sent before auto-merge.yml existed, then the repo added a pull_request one.
     other = live(policy_id=2, name="something else")

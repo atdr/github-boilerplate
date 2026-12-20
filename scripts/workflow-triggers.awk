@@ -52,6 +52,12 @@ function event(value) {
 	depth = indent(line)
 }
 
+# YAML allows a block list under `on:` without indenting its items.
+depth == 0 && in_on && line ~ /^-/ {
+	event(substr(line, 2))
+	next
+}
+
 # Any key at column 0 ends the `on:` block; `on:` itself starts it.
 depth == 0 {
 	in_on = 0

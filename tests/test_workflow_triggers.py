@@ -44,6 +44,8 @@ def test_template_auto_merge_runs_on_pull_request_target_only():
         ("'on': \"push\"  # trailing\n", ["push"]),
         ('on: [push, "pull_request"]\n', ["push", "pull_request"]),
         ("on:\n  - pull_request\n  - pull_request_target\n", ["pull_request", "pull_request_target"]),
+        # YAML allows a block list without indenting its items.
+        ("on:\n- pull_request\n- pull_request_target\njobs: {}\n", ["pull_request", "pull_request_target"]),
         (
             "on:\n  pull_request:\n    types: [opened]\n  pull_request_target: {}\n",
             ["pull_request", "pull_request_target"],

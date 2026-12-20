@@ -97,8 +97,8 @@ tag_ruleset_drift() {
 # repo, so it is already there when the PR adding auto-merge.yml merges; it
 # covers only that path, so it does nothing where the file is absent. The
 # default block does not apply to private repos. A public repo whose
-# auto-merge.yml runs on pull_request gets none, and loses one it has, since a
-# policy allowing only pull_request_target would stop that workflow.
+# auto-merge.yml runs on any other event too gets none, and loses one it has,
+# since a policy allowing only pull_request_target would stop those runs.
 auto_merge_policy_file=$settings/actions-policy-auto-merge.json
 
 # The policy's id, empty where the repo has none. The list answers an object
@@ -140,13 +140,13 @@ auto_merge_policy_drift() {
 }
 
 # One line where the repo still has the policy although its auto-merge.yml
-# runs on pull_request, which the policy blocks.
+# runs on another event, which the policy blocks.
 auto_merge_policy_stale() {
 	local id
 	id=$(auto_merge_policy_id) || return
 	if [ -n "$id" ]; then
 		echo "  actions policy $(jq -r .name "$auto_merge_policy_file"): present ->" \
-			"removed, since auto-merge.yml runs on pull_request, which it blocks"
+			"removed, since auto-merge.yml runs on events it blocks"
 	fi
 }
 
@@ -156,7 +156,7 @@ auto_merge_policy_stale() {
 # Any doubt aborts rather than guessing: a wrong `false` here would make
 # --apply switch the permission off in a repo whose releases need it.
 uses_release_please=false
-auto_merge_on_pull_request=false
+auto_merge_on_other_event=false
 workflow_settings=$(mktemp)
 repository_settings=$(mktemp)
 api_error=$(mktemp)
@@ -232,9 +232,12 @@ $triggers
 				exit 1
 			fi
 			;;
-		*"
-pull_request
-"*) auto_merge_on_pull_request=true ;;
+		*)
+			# Any event but pull_request_target, which the policy would block.
+			if printf '%s\n' "$triggers" | grep -vx pull_request_target >/dev/null; then
+				auto_merge_on_other_event=true
+			fi
+			;;
 		esac
 		;;
 	esac
@@ -305,7 +308,7 @@ fi
 needs_auto_merge_policy=false
 drops_auto_merge_policy=false
 if [ "$visibility" = public ]; then
-	if [ "$auto_merge_on_pull_request" = true ]; then
+	if [ "$auto_merge_on_other_event" = true ]; then
 		drops_auto_merge_policy=true
 	else
 		needs_auto_merge_policy=true
@@ -659,7 +662,7 @@ $workflows
 		existing=$(auto_merge_policy_id)
 		if [ -n "$existing" ]; then
 			echo "removes Actions policy \"$(jq -r .name "$auto_merge_policy_file")\":" \
-				"auto-merge.yml runs on pull_request, which it blocks"
+				"auto-merge.yml runs on events it blocks"
 			run gh api -X DELETE "repos/$repo/actions/policies/$existing" --silent
 		fi
 	fi
