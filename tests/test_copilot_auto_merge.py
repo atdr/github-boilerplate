@@ -101,8 +101,18 @@ if [ "$1" = api ]; then
 	for arg in "$@"; do
 		case "$arg" in
 		repos/*/pulls\?*)
-			case "$arg" in *"base=main&"*) ;; *) echo "wrong base: $arg" >&2; exit 1 ;; esac
-			cat "$FAKE/prs"
+			case "$arg" in
+			*"base=main&"*) cat "$FAKE/prs" ;;
+			# Whether an open PR targets the merged branch: none unless a test says.
+			*"base=feat/x&"*)
+				[ ! -f "$FAKE/stacked-fail" ] || exit 1
+				if [ -f "$FAKE/stacked" ]; then echo 1; else echo 0; fi
+				;;
+			*) echo "wrong base: $arg" >&2; exit 1 ;;
+			esac
+			;;
+		repos/*/git/refs/heads/*)
+			[ ! -f "$FAKE/delete-fail" ] || exit 1
 			;;
 		repos/*/reviews*)
 			n=${arg#*/pulls/}
@@ -159,7 +169,7 @@ def sweep(tmp_path: Path, prs: list[str], reviews: dict[int, list[str]], fail: b
 
 
 def merge(number: int, sha: str = HEAD) -> str:
-    return f"pr merge --squash --delete-branch --match-head-commit {sha} --repo {REPO} {number}"
+    return f"pr merge --squash --match-head-commit {sha} --repo {REPO} {number}"
 
 
 def test_each_merge_starts_ci_and_checks_on_the_default_branch(tmp_path):
@@ -167,14 +177,40 @@ def test_each_merge_starts_ci_and_checks_on_the_default_branch(tmp_path):
     result, _ = sweep(tmp_path, [pr(1)], {1: [f"APPROVED {HEAD}"]})
     assert result.returncode == 0, result.stderr
     calls = (tmp_path / "calls").read_text().splitlines()
-    assert calls[-5:] == [
+    assert calls[-7:] == [
         merge(1),
         f"workflow run ci.yml --ref main --repo {REPO}",
         f"workflow run checks.yml --ref main --repo {REPO}",
         f"pr view 1 --repo {REPO} --json mergeCommit --jq .mergeCommit.oid",
         f"api repos/{REPO}/commits/main --jq .sha",
+        f"api repos/{REPO}/pulls?state=open&base=feat/x&per_page=1 --jq length",
+        DELETE,
     ]
     assert "::warning" not in result.stdout
+
+
+DELETE = f"api -X DELETE repos/{REPO}/git/refs/heads/feat/x --silent"
+
+
+@pytest.mark.parametrize("broken", ["delete-fail", "stacked-fail"])
+def test_a_failed_branch_delete_never_skips_the_dispatches(tmp_path, broken):
+    # GitHub deletes no branch for a GITHUB_TOKEN merge, so the sweep does,
+    # after the dispatches, and says so loudly when it cannot.
+    result, merges = sweep(tmp_path, [pr(1)], {1: [f"APPROVED {HEAD}"]}, broken=(broken,))
+    assert result.returncode == 1
+    assert merges == [merge(1)]
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert f"workflow run ci.yml --ref main --repo {REPO}" in calls
+    assert f"workflow run checks.yml --ref main --repo {REPO}" in calls
+    assert "::warning::#1: merged, but could not" in result.stdout
+
+
+def test_a_branch_another_pr_targets_is_kept(tmp_path):
+    # Deleting a stacked PR's base would close that PR.
+    result, _ = sweep(tmp_path, [pr(1)], {1: [f"APPROVED {HEAD}"]}, broken=("stacked",))
+    assert result.returncode == 0, result.stderr
+    assert DELETE not in (tmp_path / "calls").read_text().splitlines()
+    assert "::notice::#1: kept feat/x, which an open PR targets" in result.stdout
 
 
 @pytest.mark.parametrize("when", ["before both dispatches", "between the dispatches"])

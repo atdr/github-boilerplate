@@ -118,9 +118,7 @@ jobs:
             *) continue ;;
             esac
             # GitHub refuses unless the head is still the approved commit.
-            # The branch goes too: GitHub deletes a head branch on merge only
-            # when a person merges, never for a merge made with GITHUB_TOKEN.
-            if gh pr merge --squash --delete-branch --match-head-commit "$head_sha" \
+            if gh pr merge --squash --match-head-commit "$head_sha" \
               --repo "$REPO" "$number"; then
               echo "::notice::#$number: merged $head_sha, which $copilot approved"
               for workflow in ci.yml checks.yml; do
@@ -140,6 +138,21 @@ jobs:
               tip=$(gh api "repos/$REPO/commits/$default_branch" --jq .sha || true)
               if [ -z "$merged" ] || [ "$merged" != "$tip" ]; then
                 echo "::warning::#$number: $default_branch moved past its merge commit ${merged:-(unknown)} before its ci and checks runs started, so they may test ${tip:-a later commit} instead"
+                failed=1
+              fi
+              # GitHub deletes a head branch on merge only when a person
+              # merges, never for a merge made with GITHUB_TOKEN, so the sweep
+              # does it. Last, and apart from the merge, so a failed delete
+              # never skips the dispatches. Kept while an open PR targets the
+              # branch, as a stacked one does, which deleting it would close.
+              if ! stacked=$(gh api "repos/$REPO/pulls?state=open&base=$head_ref&per_page=1" \
+                --jq length); then
+                echo "::warning::#$number: merged, but could not tell whether a PR targets $head_ref, so kept it"
+                failed=1
+              elif [ "$stacked" != 0 ]; then
+                echo "::notice::#$number: kept $head_ref, which an open PR targets"
+              elif ! gh api -X DELETE "repos/$REPO/git/refs/heads/$head_ref" --silent; then
+                echo "::warning::#$number: merged, but could not delete $head_ref"
                 failed=1
               fi
             else

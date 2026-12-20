@@ -359,9 +359,12 @@ every push to it.
   workflow, never runs its own version, and it has no `workflow_dispatch`, since
   a manual run can pick a PR branch's copy. Nothing from a PR is checked out or
   run.
-- **The branch is deleted with the merge.** GitHub deletes a head branch on
+- **The branch is deleted after the merge.** GitHub deletes a head branch on
   merge only when a person merges, never for a merge made with `GITHUB_TOKEN`,
-  so the sweep deletes it itself (`--delete-branch`).
+  so the sweep deletes it itself, last and apart from the merge, so a failed
+  delete never skips the `ci` and `checks` dispatches below. It keeps a branch
+  an open PR targets, as a stacked one does, since deleting it would close that
+  PR.
 - **CI on `main` still runs.** A merge made with `GITHUB_TOKEN` starts no `push`
   workflow, so after each merge the sweep dispatches `ci` and `checks` on the
   default branch, which that token may do. A dispatch runs on the branch tip, so
