@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import sys
 from pathlib import Path
 
@@ -61,60 +60,230 @@ def triggers(workflow: dict) -> set[str]:
     return set()
 
 
-# What counts is a command the shell runs, not text it prints: a step is split
-# into simple commands the way the shell would, with quoted strings, comments
-# and heredoc bodies left out, so `echo "npm ci ran earlier"` passes while a
-# $(...) or backtick substitution is still read. Assignments (`CI=true npm ci`),
-# shell keywords (`if npm ci; then`) and wrappers such as sudo or env may come
-# first. `npm pack` and `npm run` run the package's own scripts, and `uv run`
-# syncs the project unless told not to. It knows these commands only: a build
-# behind make, a script or an action gets past.
-KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "exec", "command", "env", "nohup"}
-# sudo's options that take a value, so the value is not read as the command.
-SUDO_VALUE_OPTIONS = {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"}
-OPERATORS = set(";&|()\n")
+# What counts is a command the shell runs, not text it prints. A step is split
+# into simple commands the way the shell would: quotes, escapes, comments and
+# heredoc bodies are text, while a $(...) or backtick substitution runs
+# wherever it sits, in double quotes or an unquoted heredoc too. Assignments
+# (`CI=true npm ci`), shell keywords (`if npm ci; then`) and wrappers such as
+# sudo, env or timeout may come first, and a tool's own options may come before
+# its subcommand (`npm --prefix . ci`). `npm pack`, `npm run` and `npm test` run
+# the package's own scripts, and `uv run` syncs the project unless told not to.
+# It knows these commands only: a build behind make, a script or an action
+# gets past.
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"}
+# Commands that run the rest of the line, with their options that take a value.
+WRAPPERS = {
+    "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T", "--user", "--group", "--chdir"},
+    "env": {"-u", "--unset", "-C", "--chdir"},
+    "time": {"-f", "--format", "-o", "--output"},
+    "nice": {"-n", "--adjustment"},
+    "timeout": {"-s", "--signal", "-k", "--kill-after"},
+    "exec": {"-a"},
+    "nohup": set(),
+    "command": set(),
+    "xargs": {"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"},
+}
+NPM_RUNS = {"ci", "install", "i", "in", "add", "install-test", "it", "install-ci-test", "cit",
+            "pack", "run", "run-script", "rebuild", "rb", "test", "t"}
+PIP_RUNS = {"install", "wheel", "download"}
+UV_RUNS = {"sync", "build", "pip", "add", "lock", "tool", "run"}
+# uv run's options that take a value, so the value is not read as the command.
+UV_RUN_VALUES = {"--python", "-p", "--directory", "--project", "--package", "--extra", "--group",
+                 "--only-group", "--no-group", "--env-file", "--index", "--default-index",
+                 "--index-url", "-i", "--extra-index-url", "--find-links", "-f", "--config-file",
+                 "--cache-dir"}
+# python's options that take a value.
+PYTHON_VALUES = {"-W", "-X", "-Q"}
 ASSIGNMENT = re.compile(r"^\w+=")
 PYTHON = re.compile(r"^python(?:3(?:\.\d+)?)?$")
 PIP = re.compile(r"^pip(?:3(?:\.\d+)?)?$")
-SUBSTITUTION = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
 
 
-def strip_heredocs(script: str) -> str:
-    # A heredoc body is input to a command, not commands, so drop it.
-    lines, out, ends = script.split("\n"), [], []
-    for line in lines:
-        if ends:
-            if line.strip() == ends[0]:
-                ends.pop(0)
-            continue
-        out.append(line)
-        ends += [m.group(2) for m in HEREDOC.finditer(line)]
-    return "\n".join(out)
+def _arith_end(s: str, i: int) -> int:
+    # i is just past "$((": skip to the matching "))".
+    depth = 2
+    while i < len(s) and depth:
+        depth += {"(": 1, ")": -1}.get(s[i], 0)
+        i += 1
+    return i
 
 
-def simple_commands(script: str) -> list[list[str]]:
-    script = strip_heredocs(script.replace("\\\n", " "))
-    lexer = shlex.shlex(script, posix=True, punctuation_chars=";&|()\n")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    try:
-        tokens = list(lexer)
-    except ValueError:  # unbalanced quotes: read it as plain words
-        tokens = script.split()
-    commands, current = [], []
-    for token in tokens:
-        if set(token) <= OPERATORS:
-            commands.append(current)
-            current = []
+def _backtick_end(s: str, i: int) -> int:
+    while i < len(s) and s[i] != "`":
+        i += 2 if s[i] == "\\" else 1
+    return min(i, len(s))
+
+
+def _expansions(s: str, i: int, stop: str | None, word: list[str], commands: list) -> int:
+    """Read double quoted text or a heredoc line from i, collecting the
+    commands its substitutions run. Returns the index after the stop quote."""
+    while i < len(s):
+        c = s[i]
+        if stop and c == stop:
+            return i + 1
+        if c == "\\" and i + 1 < len(s) and s[i + 1] in '$`"\\\n':
+            word.append(s[i + 1] if s[i + 1] != "\n" else "")
+            i += 2
+        elif s.startswith("$((", i):
+            j = _arith_end(s, i + 3)
+            word.append(s[i:j])
+            i = j
+        elif s.startswith("$(", i):
+            inner, j = _scan(s, i + 2, nested=True)
+            commands += inner
+            word.append(s[i:j])
+            i = j
+        elif c == "`":
+            j = _backtick_end(s, i + 1)
+            commands += shell_commands(s[i + 1 : j])
+            word.append(s[i : j + 1])
+            i = j + 1
         else:
-            current.append(token)
-    commands.append(current)
-    # A substitution runs wherever it sits, double quotes included; only
-    # single quotes make it text.
-    for match in SUBSTITUTION.finditer(re.sub(r"'[^']*'", "", script)):
-        commands += simple_commands(match.group(1) or match.group(2) or "")
-    return [c for c in commands if c]
+            word.append(c)
+            i += 1
+    return i
+
+
+def _heredoc_body(s: str, i: int, delimiter: str, expands: bool, strip_tabs: bool, commands: list) -> int:
+    # A heredoc body is input to a command, not commands. Only an unquoted
+    # delimiter lets its substitutions run.
+    while i < len(s):
+        end = s.find("\n", i)
+        end = len(s) if end < 0 else end
+        line = s[i:end]
+        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+            return end + 1
+        if expands:
+            _expansions(line, 0, None, [], commands)
+        i = end + 1
+    return i
+
+
+def _scan(s: str, i: int, nested: bool) -> tuple[list[list[str]], int]:
+    """Split s from i into simple commands. Nested inside $(...), stop after
+    its closing parenthesis. Returns the commands and the index reached."""
+    commands: list[list[str]] = []
+    words: list[str] = []
+    word: list[str] = []
+    in_word = False  # a word has begun, even an empty quoted one
+    heredocs: list[tuple[str, bool, bool]] = []
+    depth = 0
+
+    def end_word() -> None:
+        nonlocal word, in_word
+        if in_word:
+            words.append("".join(word))
+        word, in_word = [], False
+
+    def end_command() -> None:
+        nonlocal words
+        end_word()
+        commands.append(words)
+        words = []
+
+    n = len(s)
+    while i < n:
+        c = s[i]
+        if c == "\\":
+            if s.startswith("\\\n", i):
+                i += 2
+                continue
+            word.append(s[i + 1 : i + 2])
+            in_word = True
+            i += 2
+        elif c == "'":
+            j = s.find("'", i + 1)
+            j = n if j < 0 else j
+            word.append(s[i + 1 : j])
+            in_word = True
+            i = j + 1
+        elif c == '"':
+            i = _expansions(s, i + 1, '"', word, commands)
+            in_word = True
+        elif c == "`" or s.startswith("$(", i):
+            if c == "`":
+                j = _backtick_end(s, i + 1)
+                commands += shell_commands(s[i + 1 : j])
+                word.append(s[i : j + 1])
+                i = j + 1
+            elif s.startswith("$((", i):
+                j = _arith_end(s, i + 3)
+                word.append(s[i:j])
+                i = j
+            else:
+                inner, j = _scan(s, i + 2, nested=True)
+                commands += inner
+                word.append(s[i:j])
+                i = j
+            in_word = True
+        elif c == "#" and not in_word:
+            j = s.find("\n", i)
+            i = n if j < 0 else j
+        elif s.startswith("<<", i) and not s.startswith("<<<", i):
+            end_word()
+            i += 2
+            strip_tabs = s.startswith("-", i)
+            i += strip_tabs
+            while i < n and s[i] in " \t":
+                i += 1
+            j = i
+            while j < n and s[j] not in " \t\n;&|()<>":
+                j += 1
+            raw = s[i:j]
+            heredocs.append((re.sub(r"[\"'\\]", "", raw), not re.search(r"[\"'\\]", raw), strip_tabs))
+            i = j
+        elif c == "\n":
+            end_command()
+            i += 1
+            for delimiter, expands, strip_tabs in heredocs:
+                i = _heredoc_body(s, i, delimiter, expands, strip_tabs, commands)
+            heredocs = []
+        elif c in " \t\r":
+            end_word()
+            i += 1
+        elif c == "&" and in_word and word and word[-1] in "<>":  # 2>&1
+            word.append(c)
+            i += 1
+        elif c in ";&|":
+            end_command()
+            i += 1
+        elif c == "(":
+            end_command()
+            depth += 1
+            i += 1
+        elif c == ")":
+            end_command()
+            i += 1
+            if not depth and nested:
+                return commands, i
+            depth = max(0, depth - 1)
+        else:
+            word.append(c)
+            in_word = True
+            i += 1
+    end_command()
+    return commands, i
+
+
+def shell_commands(script: str) -> list[list[str]]:
+    """The simple commands a shell script runs, each as its words."""
+    return [command for command in _scan(script, 0, nested=False)[0] if command]
+
+
+def _subcommand(args: list[str], names: set[str]) -> int | None:
+    # The index of the first of names the arguments reach before a positional
+    # that is not one. The word after an option may be its value.
+    after_option = False
+    for k, word in enumerate(args):
+        if word.startswith("-") and len(word) > 1:
+            after_option = "=" not in word
+        elif word in names:
+            return k
+        elif after_option:
+            after_option = False
+        else:
+            return None
+    return None
 
 
 def skip_prefix(words: list[str]) -> list[str]:
@@ -122,43 +291,78 @@ def skip_prefix(words: list[str]) -> list[str]:
         word = words[0]
         if word in KEYWORDS or ASSIGNMENT.match(word):
             words = words[1:]
-        elif word == "sudo":
-            words = words[1:]
-            while words and words[0].startswith("-"):
-                words = words[2:] if words[0] in SUDO_VALUE_OPTIONS else words[1:]
-        elif word.startswith("-") and len(words) > 1:  # an option to time or env
-            words = words[1:]
+        elif word in WRAPPERS:
+            values, words = WRAPPERS[word], words[1:]
+            if word == "command" and words[:1] and words[0] in {"-v", "-V"}:
+                return []  # a lookup, not a run
+            while words and words[0].startswith("-") and words[0] != "--":
+                if word == "env" and words[0] in {"-S", "--split-string"} and len(words) > 1:
+                    words = words[1].split() + words[2:]
+                    break
+                words = words[2:] if words[0] in values else words[1:]
+            words = words[1:] if words[:1] == ["--"] else words
+            if word == "timeout":
+                words = words[1:]  # the duration
         else:
             break
     return words
 
 
+def _runs(words: list[str]) -> str | None:
+    """The install or build a simple command runs, or None."""
+    words = skip_prefix(words)
+    if not words:
+        return None
+    name, args = os.path.basename(words[0]), words[1:]
+    if name == "npm":
+        k = _subcommand(args, NPM_RUNS)
+        return None if k is None else " ".join(words[: k + 2])
+    if PIP.match(name):
+        k = _subcommand(args, PIP_RUNS)
+        return None if k is None else " ".join(words[: k + 2])
+    if name == "uvx":
+        return "uvx"
+    if PYTHON.match(name):
+        k = 0
+        while k < len(args):
+            arg = args[k]
+            if arg == "-m" or arg.startswith("-m") and not arg.startswith("--"):
+                module, rest = (args[k + 1 : k + 2], args[k + 2 :]) if arg == "-m" else ([arg[2:]], args[k + 1 :])
+                if module == ["build"]:
+                    return f"{words[0]} -m build"
+                if module and PIP.match(module[0]):
+                    found = _runs([module[0], *rest])
+                    return found and f"{words[0]} -m {found}"
+                return None
+            if arg == "-c" or not arg.startswith("-"):
+                return f"{words[0]} {arg}" if arg.endswith("setup.py") else None
+            k += 2 if arg in PYTHON_VALUES else 1
+        return None
+    if name == "uv":
+        k = _subcommand(args, UV_RUNS)
+        if k is None:
+            return None
+        if args[k] != "run":
+            return " ".join(words[: k + 2])
+        rest = args[k + 1 :]
+        if any(word.startswith("--with") for word in rest) or "--no-sync" not in rest:
+            return " ".join(words[: k + 2])
+        # Synced already: read what it runs.
+        module = False
+        while rest and rest[0].startswith("-") and rest[0] != "--":
+            module = module or rest[0] in {"-m", "--module"}
+            rest = rest[2:] if rest[0] in UV_RUN_VALUES else rest[1:]
+        rest = rest[1:] if rest[:1] == ["--"] else rest
+        return _runs(["python", "-m", *rest] if module else rest)
+    return None
+
+
 def install_or_build(script: str) -> str | None:
     """The first dependency install or build a step runs, or None."""
-    for command in simple_commands(script):
-        words = skip_prefix(command)
-        while words:
-            name, rest = words[0], words[1:]
-            if name == "npm" and rest[:1] and rest[0] in {"ci", "install", "i", "pack", "run"}:
-                return " ".join(words[:2])
-            if PIP.match(name) and rest[:1] == ["install"]:
-                return " ".join(words[:2])
-            if PYTHON.match(name) and rest[:2] == ["-m", "build"]:
-                return " ".join(words[:3])
-            if PYTHON.match(name) and rest[:1] == ["-m"] and PIP.match(rest[1:2] and rest[1] or "") and rest[2:3] == ["install"]:
-                return " ".join(words[:4])
-            if name == "uv" and rest[:1] and rest[0] in {"sync", "build", "pip"}:
-                return " ".join(words[:2])
-            if name == "uv" and rest[:1] == ["run"]:
-                if "--no-sync" not in rest:
-                    return "uv run"
-                # Synced already: read what it runs.
-                words = rest[1:]
-                while words and words[0].startswith("-"):
-                    words = words[1:]
-                words = skip_prefix(words)
-                continue
-            break
+    for command in shell_commands(script):
+        found = _runs(command)
+        if found:
+            return found
     return None
 
 
