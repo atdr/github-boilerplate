@@ -59,13 +59,16 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      # No cache: a release build starts from nothing that an earlier run
+      # could have left behind.
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.13"
+          enable-cache: false
+      # The sdist, then a wheel built from it, into dist/, each in an isolated
+      # environment with only the build backend in it.
       - name: Build
-        run: |
-          pip install build
-          python -m build
+        run: uv build
       - uses: actions/upload-artifact@v7
         with:
           name: dist
