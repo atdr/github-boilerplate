@@ -207,7 +207,7 @@ environment's page links to its release on the registry.
 
 No dependency install or build runs in a job that holds `id-token: write`. A
 `build` job with `contents: read` builds and uploads the result as an artifact
-(`python -m build`'s `dist/`, or the tarball from `npm ci` then `npm pack`), and
+(the `dist/` from `uv build`, or the tarball from `npm ci` then `npm pack`), and
 the publish job downloads it and only publishes, with no checkout. A
 dependency's install script or a build backend then never runs where a registry
 credential can be minted. `npm publish <tarball>` runs no package scripts, and
