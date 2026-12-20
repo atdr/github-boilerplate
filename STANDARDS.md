@@ -238,13 +238,16 @@ read `vars` but not `secrets`.
   exact-tag pins on this repo's reusable workflows. Those pins are grouped:
   Dependabot counts each workflow file as its own dependency, and ungrouped one
   release would open a PR per file.
+
 - **Prefixes are chosen for release-please** [dependabot-prefix]. A runtime
   dependency bump changes what users install, so it is `fix` and cuts a release.
   Development bumps are `chore` and release-silent. Actions bumps are `ci`. A
   package with no runtime dependencies uses `chore(deps)` for both: Dependabot
   misfiles some transitive dev dependencies as production.
+
 - **Group development minor and patch updates.** Production updates stay
   ungrouped, one reviewable PR each.
+
 - **Patch and minor bumps auto-merge.** `auto-merge.yml` switches on GitHub's
   auto-merge for them, so each lands once every required check passes; majors
   wait for review, and a grouped PR that gains a major after auto-merge was on
@@ -259,6 +262,7 @@ read `vars` but not `secrets`.
   bump. GitHub disables scheduled workflows in a public repo with no activity
   for 60 days. CodeQL's default setup is not a workflow and still scans `main`
   within minutes of the merge.
+
 - **Auto-merge runs on `pull_request_target`, allowed by a policy.** On
   `pull_request` the job would run the PR's own copy of `auto-merge.yml`, and a
   Dependabot PR edits that file's reusable-workflow pin, so a bump, majors
@@ -267,6 +271,7 @@ read `vars` but not `secrets`.
   by default, which from December 2026 ended every run in `startup_failure` with
   no job and no log, so each repo carries an Actions policy allowing
   `pull_request_target` for `.github/workflows/auto-merge.yml` alone.
+
 - **CodeQL is not a gate.** Default setup analyzes some Dependabot PRs and skips
   others, reporting a neutral "configurations not found" with no analysis, and a
   ruleset that requires code scanning results blocks a merge whose results never
@@ -275,6 +280,7 @@ read `vars` but not `secrets`.
   audit, which blocks `ci gate` on a production advisory: `node-ci`'s
   `npm audit` and `python-ci`'s `pip-audit` (see the table below). Any CodeQL
   alert still surfaces from the scan of `main`.
+
 - **Adding auto-merge to a repo: settings first.** Run `configure.sh --apply`
   before merging the PR that adds `auto-merge.yml`. That merge changes
   `dependabot.yml`'s pins, Dependabot opens PRs within seconds, and a job that
@@ -282,10 +288,28 @@ read `vars` but not `secrets`.
   it again. The setting does nothing until the workflow asks for it. In a public
   repo, also add the Actions policy that allows `pull_request_target` for
   `.github/workflows/auto-merge.yml` before that merge, since `configure.sh`
-  does not create it yet:
-  `gh api -X POST repos/<owner>/<repo>/actions/policies --input policy.json`,
-  with `"enforcement": "active"`, a `workflow_path` condition including only
-  that file, and a `restrict_action_events` rule allowing `pull_request_target`.
+  does not create it yet. Send this body to
+  `gh api -X POST repos/<owner>/<repo>/actions/policies --input -`:
+
+  ```json
+  {
+    "name": "auto-merge: allow pull_request_target",
+    "enforcement": "active",
+    "conditions": {
+      "workflow_path": {
+        "include": [".github/workflows/auto-merge.yml"],
+        "exclude": []
+      }
+    },
+    "rules": [
+      {
+        "type": "restrict_action_events",
+        "parameters": { "allowed_events": ["pull_request_target"] }
+      }
+    ]
+  }
+  ```
+
 - **Never group security updates** [dependabot-security-group]. In philipsair a
   security group filtered a high advisory out of its own job and still reported
   success, so the alert sat open with nothing to show for it.
