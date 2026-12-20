@@ -42,7 +42,8 @@ jobs:
           release-type: python
 
   # Gated on release-please's own output: a release made with GITHUB_TOKEN
-  # starts no `on: release` workflow.
+  # starts no `on: release` workflow. The output is the string 'true' or
+  # empty, so compare it rather than relying on truthiness.
   #
   # Builds in its own job, so the build backend and everything it pulls in
   # never run where a PyPI credential can be minted.
@@ -53,8 +54,12 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
+      # A job-level block sets every unlisted scope to none, and checkout
+      # needs this one.
       contents: read
     steps:
+      # The tag, not the branch tip: another push to main can land between
+      # the release and this job, and the package must be the tagged code.
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
