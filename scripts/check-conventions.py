@@ -87,7 +87,16 @@ NPM_RUNS = {"ci", "install", "i", "in", "add", "install-test", "it", "install-ci
             "pack", "run", "run-script", "rebuild", "rb", "test", "t"}
 PIP_RUNS = {"install", "wheel", "download"}
 UV_RUNS = {"sync", "build", "pip", "add", "lock", "tool", "run"}
-# uv run's options that take a value, so the value is not read as the command.
+# Each tool's options that take a value, so the value is not read as its
+# subcommand. An option written --name=value is one word either way.
+NPM_VALUES = {"--prefix", "-C", "--workspace", "-w", "--userconfig", "--globalconfig", "--cache",
+              "--registry", "--loglevel", "--tag", "--otp", "--access", "--scope", "--before",
+              "--omit", "--include", "--install-strategy", "--script-shell", "--node-options"}
+PIP_VALUES = {"--log", "--proxy", "--retries", "--timeout", "--exists-action", "--trusted-host",
+              "--cert", "--client-cert", "--cache-dir", "--python", "--use-feature",
+              "--use-deprecated", "--keyring-provider", "--resume-retries"}
+UV_VALUES = {"--project", "--directory", "--cache-dir", "--config-file", "--color",
+             "--allow-insecure-host", "--python-preference"}
 UV_RUN_VALUES = {"--python", "-p", "--directory", "--project", "--package", "--extra", "--group",
                  "--only-group", "--no-group", "--env-file", "--index", "--default-index",
                  "--index-url", "-i", "--extra-index-url", "--find-links", "-f", "--config-file",
@@ -95,16 +104,28 @@ UV_RUN_VALUES = {"--python", "-p", "--directory", "--project", "--package", "--e
 # python's options that take a value.
 PYTHON_VALUES = {"-W", "-X", "-Q"}
 ASSIGNMENT = re.compile(r"^\w+=")
+REDIRECTION = re.compile(r"&>>|&>|<<<|<>|<&|>>|>&|>\||<|>")
 PYTHON = re.compile(r"^python(?:3(?:\.\d+)?)?$")
 PIP = re.compile(r"^pip(?:3(?:\.\d+)?)?$")
 
 
-def _arith_end(s: str, i: int) -> int:
-    # i is just past "$((": skip to the matching "))".
+def _arith_end(s: str, i: int, commands: list) -> int:
+    # i is just past "$((": skip to the matching "))", collecting the commands
+    # any substitution inside runs.
     depth = 2
     while i < len(s) and depth:
-        depth += {"(": 1, ")": -1}.get(s[i], 0)
-        i += 1
+        if s.startswith("$((", i):
+            i = _arith_end(s, i + 3, commands)
+        elif s.startswith("$(", i):
+            inner, i = _scan(s, i + 2, nested=True)
+            commands += inner
+        elif s[i] == "`":
+            j = _backtick_end(s, i + 1)
+            commands += shell_commands(s[i + 1 : j])
+            i = j + 1
+        else:
+            depth += {"(": 1, ")": -1}.get(s[i], 0)
+            i += 1
     return i
 
 
@@ -125,7 +146,7 @@ def _expansions(s: str, i: int, stop: str | None, word: list[str], commands: lis
             word.append(s[i + 1] if s[i + 1] != "\n" else "")
             i += 2
         elif s.startswith("$((", i):
-            j = _arith_end(s, i + 3)
+            j = _arith_end(s, i + 3, commands)
             word.append(s[i:j])
             i = j
         elif s.startswith("$(", i):
@@ -147,16 +168,18 @@ def _expansions(s: str, i: int, stop: str | None, word: list[str], commands: lis
 def _heredoc_body(s: str, i: int, delimiter: str, expands: bool, strip_tabs: bool, commands: list) -> int:
     # A heredoc body is input to a command, not commands. Only an unquoted
     # delimiter lets its substitutions run.
+    body = []
     while i < len(s):
         end = s.find("\n", i)
         end = len(s) if end < 0 else end
         line = s[i:end]
-        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
-            return end + 1
-        if expands:
-            _expansions(line, 0, None, [], commands)
         i = end + 1
-    return i
+        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+            break
+        body.append(line)
+    if expands:
+        _expansions("\n".join(body), 0, None, [], commands)
+    return min(i, len(s))
 
 
 def _scan(s: str, i: int, nested: bool) -> tuple[list[list[str]], int]:
@@ -166,18 +189,23 @@ def _scan(s: str, i: int, nested: bool) -> tuple[list[list[str]], int]:
     words: list[str] = []
     word: list[str] = []
     in_word = False  # a word has begun, even an empty quoted one
+    target = False  # the next word is a redirection's file, not an argument
     heredocs: list[tuple[str, bool, bool]] = []
     depth = 0
 
     def end_word() -> None:
-        nonlocal word, in_word
+        nonlocal word, in_word, target
         if in_word:
-            words.append("".join(word))
+            if target:
+                target = False
+            else:
+                words.append("".join(word))
         word, in_word = [], False
 
     def end_command() -> None:
-        nonlocal words
+        nonlocal words, target
         end_word()
+        target = False
         commands.append(words)
         words = []
 
@@ -207,7 +235,7 @@ def _scan(s: str, i: int, nested: bool) -> tuple[list[list[str]], int]:
                 word.append(s[i : j + 1])
                 i = j + 1
             elif s.startswith("$((", i):
-                j = _arith_end(s, i + 3)
+                j = _arith_end(s, i + 3, commands)
                 word.append(s[i:j])
                 i = j
             else:
@@ -241,9 +269,14 @@ def _scan(s: str, i: int, nested: bool) -> tuple[list[list[str]], int]:
         elif c in " \t\r":
             end_word()
             i += 1
-        elif c == "&" and in_word and word and word[-1] in "<>":  # 2>&1
-            word.append(c)
-            i += 1
+        elif c in "<>" or s.startswith("&>", i):
+            # A redirection: an fd number before it is not a word, and the
+            # file after it is not an argument. <(...) is a command.
+            if in_word and "".join(word).isdigit():
+                word, in_word = [], False
+            end_word()
+            i = REDIRECTION.match(s, i).end()
+            target = not s.startswith("(", i)
         elif c in ";&|":
             end_command()
             i += 1
@@ -270,20 +303,15 @@ def shell_commands(script: str) -> list[list[str]]:
     return [command for command in _scan(script, 0, nested=False)[0] if command]
 
 
-def _subcommand(args: list[str], names: set[str]) -> int | None:
-    # The index of the first of names the arguments reach before a positional
-    # that is not one. The word after an option may be its value.
-    after_option = False
-    for k, word in enumerate(args):
-        if word.startswith("-") and len(word) > 1:
-            after_option = "=" not in word
-        elif word in names:
-            return k
-        elif after_option:
-            after_option = False
-        else:
-            return None
-    return None
+def _options_end(args: list[str], values: set[str]) -> int:
+    # The index of the first word that is not an option or an option's value:
+    # a tool's subcommand, or a wrapper's command. "--" ends the options.
+    k = 0
+    while k < len(args) and args[k].startswith("-") and len(args[k]) > 1:
+        if args[k] == "--":
+            return k + 1
+        k += 2 if args[k] in values else 1
+    return k
 
 
 def skip_prefix(words: list[str]) -> list[str]:
@@ -315,11 +343,11 @@ def _runs(words: list[str]) -> str | None:
         return None
     name, args = os.path.basename(words[0]), words[1:]
     if name == "npm":
-        k = _subcommand(args, NPM_RUNS)
-        return None if k is None else " ".join(words[: k + 2])
+        k = _options_end(args, NPM_VALUES)
+        return " ".join(words[: k + 2]) if args[k : k + 1] and args[k] in NPM_RUNS else None
     if PIP.match(name):
-        k = _subcommand(args, PIP_RUNS)
-        return None if k is None else " ".join(words[: k + 2])
+        k = _options_end(args, PIP_VALUES)
+        return " ".join(words[: k + 2]) if args[k : k + 1] and args[k] in PIP_RUNS else None
     if name == "uvx":
         return "uvx"
     if PYTHON.match(name):
@@ -339,21 +367,19 @@ def _runs(words: list[str]) -> str | None:
             k += 2 if arg in PYTHON_VALUES else 1
         return None
     if name == "uv":
-        k = _subcommand(args, UV_RUNS)
-        if k is None:
+        k = _options_end(args, UV_VALUES)
+        if not (args[k : k + 1] and args[k] in UV_RUNS):
             return None
         if args[k] != "run":
             return " ".join(words[: k + 2])
+        # uv run's own options end at the child command, or at "--".
         rest = args[k + 1 :]
-        if any(word.startswith("--with") for word in rest) or "--no-sync" not in rest:
+        end = _options_end(rest, UV_RUN_VALUES)
+        options, child = rest[:end], rest[end:]
+        if any(word.startswith("--with") for word in options) or "--no-sync" not in options:
             return " ".join(words[: k + 2])
         # Synced already: read what it runs.
-        module = False
-        while rest and rest[0].startswith("-") and rest[0] != "--":
-            module = module or rest[0] in {"-m", "--module"}
-            rest = rest[2:] if rest[0] in UV_RUN_VALUES else rest[1:]
-        rest = rest[1:] if rest[:1] == ["--"] else rest
-        return _runs(["python", "-m", *rest] if module else rest)
+        return _runs(["python", "-m", *child] if {"-m", "--module"} & set(options) else child)
     return None
 
 
