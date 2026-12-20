@@ -40,9 +40,10 @@ def test_starts_when_any_run_a_merge_waits_on_finishes(workflow):
     on = workflow.get("on", workflow.get(True))
     workflows = set(on["workflow_run"]["workflows"])
     names = {yaml.safe_load(p.read_text())["name"] for p in (ROOT / ".github/workflows").glob("*.yml")}
-    # The gates the ruleset requires, by workflow name, plus Copilot's review.
+    # The gates the ruleset requires, by workflow name. Not Copilot's review:
+    # GitHub holds every run Copilot starts for approval, so it never runs.
     assert {"ci", "checks", "pull-request"} <= names
-    assert workflows == {"ci", "checks", "pull-request", "Copilot"}
+    assert workflows == {"ci", "checks", "pull-request"}
 
 
 def test_permissions_are_minimal(workflow):
@@ -158,7 +159,7 @@ def sweep(tmp_path: Path, prs: list[str], reviews: dict[int, list[str]], fail: b
 
 
 def merge(number: int, sha: str = HEAD) -> str:
-    return f"pr merge --squash --match-head-commit {sha} --repo {REPO} {number}"
+    return f"pr merge --squash --delete-branch --match-head-commit {sha} --repo {REPO} {number}"
 
 
 def test_each_merge_starts_ci_and_checks_on_the_default_branch(tmp_path):

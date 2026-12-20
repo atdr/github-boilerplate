@@ -31,11 +31,12 @@ name: copilot-auto-merge
 
 on:
   # The sweep reads every open PR from the API and ignores the triggering run,
-  # so whichever finishes last sees the PR ready. Copilot's review usually
-  # finishes after CI; "Copilot" is the name GitHub lists for its dynamic
-  # workflow.
+  # so whichever finishes last sees the PR ready. Not Copilot's own review
+  # workflow: GitHub holds every run Copilot starts for manual approval, so
+  # one it triggers never runs, and a review that finishes after CI waits for
+  # the next sweep.
   workflow_run:
-    workflows: [ci, checks, pull-request, Copilot]
+    workflows: [ci, checks, pull-request]
     types: [completed]
   # A backstop for what no run announces, such as a review thread resolved
   # after the last run finished. Best effort, so it can lag well past the hour.
@@ -117,7 +118,9 @@ jobs:
             *) continue ;;
             esac
             # GitHub refuses unless the head is still the approved commit.
-            if gh pr merge --squash --match-head-commit "$head_sha" \
+            # The branch goes too: GitHub deletes a head branch on merge only
+            # when a person merges, never for a merge made with GITHUB_TOKEN.
+            if gh pr merge --squash --delete-branch --match-head-commit "$head_sha" \
               --repo "$REPO" "$number"; then
               echo "::notice::#$number: merged $head_sha, which $copilot approved"
               for workflow in ci.yml checks.yml; do
