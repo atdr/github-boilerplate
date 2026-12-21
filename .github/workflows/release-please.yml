@@ -33,7 +33,7 @@ jobs:
       # No moving major tag: it would carry an unreviewed change to every
       # caller at once. Callers pin exact tags and Dependabot proposes each
       # bump (STANDARDS.md, Pinning).
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
