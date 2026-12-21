@@ -34,8 +34,27 @@ def third_party(job: dict) -> list[str]:
     return [ref for ref in used if not ref.startswith(("./", "atdr/"))]
 
 
+def privileged_jobs(workflow: dict) -> set[str]:
+    """Jobs whose token can write, plus every job a privileged job downloads
+    an artifact from: what a build job uploads is what the publish job sends.
+    An artifact can come from any job in `needs`, so all of them count."""
+    jobs = workflow["jobs"]
+    found = {name for name, job in jobs.items() if is_privileged(workflow, job)}
+    pending = list(found)
+    while pending:
+        job = jobs[pending.pop()]
+        if any(ref.startswith("actions/download-artifact@") for ref in third_party(job)):
+            needs = job.get("needs", [])
+            for upstream in [needs] if isinstance(needs, str) else needs:
+                if upstream not in found:
+                    found.add(upstream)
+                    pending.append(upstream)
+    return found
+
+
 def pin_problems(text: str) -> list[str]:
     workflow = yaml.safe_load(text)
+    privileged = privileged_jobs(workflow)
     problems = []
     for name, job in workflow["jobs"].items():
         for ref in third_party(job):
@@ -45,7 +64,7 @@ def pin_problems(text: str) -> list[str]:
                 lines = [line for line in text.splitlines() if ref in line]
                 if not all(commented.search(line) for line in lines):
                     problems.append(f"{name}: {ref} has no `# vX.Y.Z` comment")
-            elif is_privileged(workflow, job):
+            elif name in privileged:
                 problems.append(f"{name}: {ref} is not pinned by SHA")
     return problems
 
@@ -114,6 +133,36 @@ def test_guard_reads_effective_permissions(workflow, job, privileged):
 @pytest.mark.parametrize("job", ["permissions: {contents: write}", "permissions: {contents: read}"])
 def test_guard_wants_the_exact_version_beside_a_sha(comment, job):
     assert pin_problems(workflow_text(f"o/r@{SHA}{comment}", job=job))
+
+
+BUILD_AND_PUBLISH = """
+jobs:
+  build:
+    permissions: {{contents: read}}
+    steps:
+      - uses: o/build@v1
+  unrelated:
+    permissions: {{contents: read}}
+    steps:
+      - uses: o/other@v1
+  publish:
+    needs: {needs}
+    permissions: {{id-token: write}}
+    steps:
+      - uses: actions/download-artifact@0123456789abcdef0123456789abcdef01234567 # v8.0.2
+"""
+
+
+@pytest.mark.parametrize("needs", ["build", "[build]"])
+def test_guard_counts_a_job_that_feeds_a_privileged_one(needs):
+    assert pin_problems(BUILD_AND_PUBLISH.format(needs=needs)) == ["build: o/build@v1 is not pinned by SHA"]
+
+
+def test_guard_ignores_a_needed_job_when_nothing_is_downloaded():
+    text = BUILD_AND_PUBLISH.format(needs="build").replace(
+        "actions/download-artifact@0123456789abcdef0123456789abcdef01234567 # v8.0.2", "o/publish@" + SHA + " # v1.0.0"
+    )
+    assert pin_problems(text) == []
 
 
 def test_guard_covers_reusable_workflow_calls_but_not_the_owners_own():
