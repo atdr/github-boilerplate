@@ -21,10 +21,10 @@ jobs:
   # The same reusable workflows every caller pins, run from this commit, so a
   # change to one is exercised here before any caller can pin it.
   markdown:
-    uses: ./.github/workflows/markdown.yml
+    uses: ./.github/workflows/markdown.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   conventions:
-    uses: ./.github/workflows/conventions.yml
+    uses: ./.github/workflows/conventions.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   gate:
     name: checks gate

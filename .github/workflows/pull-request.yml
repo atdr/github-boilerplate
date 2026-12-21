@@ -16,7 +16,7 @@ jobs:
   # The same reusable workflow every caller pins, run from this commit.
   conventional:
     if: github.event.pull_request.state == 'open'
-    uses: ./.github/workflows/conventional.yml
+    uses: ./.github/workflows/conventional.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   gate:
     name: pull-request gate
