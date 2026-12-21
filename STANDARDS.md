@@ -265,6 +265,36 @@ read `vars` but not `secrets`.
   Dependabot counts each workflow file as its own dependency, and ungrouped one
   release would open a PR per file.
 
+- **Commit SHAs where the token can write, major tags elsewhere.** A job that
+  holds `id-token: write` or any write scope, its own or the workflow's, pins
+  every third party action as `@<sha> # vX.Y.Z`. A major tag takes a new release
+  the minute it is published, with no PR and so no cooldown, and whoever moves
+  the tag (as in the tj-actions/changed-files compromise) runs code in every
+  repo at once. In a publish job that code can publish a package, and with a
+  write token it can push or merge. A job that can only read gives it little to
+  take, so CI keeps `@v7` and its fewer PRs. An exact tag costs the same PRs as
+  a SHA and can still be moved.
+
+  - **Dependabot moves the SHA and its comment together**, provided the comment
+    ends in the exact version of the release the SHA belongs to.
+  - **One action, one form of pin per repo, once any job pins it by SHA.**
+    Dependabot merges every use in a directory into one dependency at the lowest
+    version, and `v7` counts as `7`, so beside a major tag the SHA gets no minor
+    or patch PR.
+  - **A job that feeds one counts too.** A `build` job's token only reads, but
+    the publish job downloads its artifact and sends it, so it pins by SHA as
+    well.
+  - **atdr's own workflows are exempt**: reusable workflows here keep their
+    exact tags, and `atdr/latex-build` its major tag. There is no third party to
+    guard against, and latex-build pins what it runs by SHA itself.
+  - **`pypa/gh-action-pypi-publish` runs a container image** tagged with the ref
+    it is pinned to. Each release publishes one tagged with its commit, so a SHA
+    works, but the pin covers the action's files, not the image behind the tag.
+
+  `tests/test_action_pins.py` holds this repo and the template to it. In this
+  repo Dependabot reads each template workflow directory too, and a bump there
+  is a `fix`; callers' copies are bumped by their own `/` entry.
+
 - **Prefixes are chosen for release-please** [dependabot-prefix]. A runtime
   dependency bump changes what users install, so it is `fix` and cuts a release.
   Development bumps are `chore` and release-silent. Actions bumps are `ci`. A
