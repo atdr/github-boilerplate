@@ -36,7 +36,7 @@ jobs:
       # The release PR is opened with the default GITHUB_TOKEN, so its
       # pull_request runs are created but held for "Approve and run". Branch
       # protection requires them, so approve them before merging.
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         with:
           release-type: python
@@ -101,11 +101,11 @@ jobs:
       # checkout, and the artifact downloads with the runner's own token.
       id-token: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
       # After the publish, so a failed one links nowhere. Read from the sdist,
       # <name>-<version>.tar.gz, which is what PyPI was sent: a version holds
       # no hyphen, so the last one splits the two.
