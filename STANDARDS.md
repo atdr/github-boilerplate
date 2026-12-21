@@ -332,14 +332,19 @@ every push to it.
   workflow with a write token. Instead a sweep merges what is ready, started by
   `workflow_run` whenever `ci`, `checks` or `pull-request` finishes, so the last
   of them to finish finds the PR ready. Not when Copilot's review finishes:
-  GitHub holds every run Copilot starts for approval, so a review that lands
-  after CI waits for the next sweep. An hourly schedule backs it up for that and
-  for what no run announces, such as a thread resolved later; GitHub's schedules
-  are best effort, and a ten minute one ran once in twelve hours. Both run the
-  copy on the default branch, so a PR, including the one that changes the
-  workflow, never runs its own version, and it has no `workflow_dispatch`, since
-  a manual run can pick a PR branch's copy. Nothing from a PR is checked out or
-  run.
+  GitHub holds every run Copilot starts for approval, so none starts a sweep.
+  Since the review usually lands after CI, the sweep waits while Copilot's
+  review check run on the head of a PR it would merge has not completed, looking
+  at every open PR again every 30 seconds for up to 10 minutes. The wait never
+  merges anything by itself: the merge still needs an approval of the head. A
+  slower review falls to an hourly schedule, which also backs the sweep up for
+  what no run announces, such as a thread resolved later; GitHub's schedules are
+  best effort, and a ten minute one ran once in twelve hours. Making Copilot's
+  approval a required gate instead is recorded in atdr/github-boilerplate#111.
+  Both triggers run the copy on the default branch, so a PR, including the one
+  that changes the workflow, never runs its own version, and it has no
+  `workflow_dispatch`, since a manual run can pick a PR branch's copy. Nothing
+  from a PR is checked out or run.
 - **The branch is deleted after the merge.** GitHub deletes a head branch on
   merge only when a person merges, never for a merge made with `GITHUB_TOKEN`,
   so the sweep deletes it itself, last and apart from the merge, so a failed

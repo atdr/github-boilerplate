@@ -81,12 +81,16 @@ def test_sweep_guards_are_in_the_script(workflow):
     assert "release-please--*" in script
     assert "dependabot/*" in script
     assert 'select(.user.login == "copilot-pull-request-reviewer[bot]")' in script
-    assert '[ "$latest" = "APPROVED $head_sha" ]' in script
+    # Anything but an approval of the head only decides whether to wait.
+    assert '[ "$latest" != "APPROVED $head_sha" ]' in script
     assert '--match-head-commit "$head_sha"' in script
 
 
 FAKE_GH = r"""#!/bin/bash
 echo "$*" >>"$FAKE/calls"
+if [ -f "$FAKE/api-seconds" ] && [ -f "$FAKE/clock" ]; then
+	echo $(($(cat "$FAKE/clock") + $(cat "$FAKE/api-seconds"))) >"$FAKE/clock"
+fi
 if [ "$1" = pr ] && [ "$2" = view ]; then
 	n=$3
 	[ ! -f "$FAKE/view-fail-$n" ] || exit 1
@@ -94,6 +98,12 @@ if [ "$1" = pr ] && [ "$2" = view ]; then
 	case "$*" in *mergeCommit*) echo cccccccccccccccccccccccccccccccccccccccc; exit 0 ;; esac
 	if [ -f "$FAKE/state-$n" ]; then cat "$FAKE/state-$n"; else echo CLEAN; fi
 	exit 0
+fi
+# A merged PR leaves the open list that the next round reads.
+if [ "$1 $2" = "pr merge" ] && [ ! -f "$FAKE/fail" ]; then
+	n=${*: -1}
+	grep -v "^$n	" "$FAKE/prs" >"$FAKE/prs.new" || true
+	mv "$FAKE/prs.new" "$FAKE/prs"
 fi
 # Another merge landing between the two dispatches, when a test asks for one.
 if [ "$1 $2 $3" = "workflow run ci.yml" ] && [ -f "$FAKE/advance-on-ci" ]; then
@@ -107,6 +117,34 @@ if [ "$1" = api ]; then
 			*"base=main&"*) cat "$FAKE/prs" ;;
 			*) echo "wrong base: $arg" >&2; exit 1 ;;
 			esac
+			;;
+		# Copilot's review check run: pending-<sha> holds how many more lookups
+		# find it running and the PR it then approves ("-" for none).
+		repos/*/check-runs\?*)
+			[ ! -f "$FAKE/checkruns-fail" ] || exit 1
+			sha=${arg#*/commits/}
+			sha=${sha%%/*}
+			# race-<sha> holds a PR whose approval lands just as the check
+			# run completes, after the sweep read its reviews.
+			if [ -f "$FAKE/race-$sha" ]; then
+				echo "APPROVED $sha" >>"$FAKE/reviews-$(cat "$FAKE/race-$sha")"
+				rm "$FAKE/race-$sha"
+				echo 0
+			elif [ -f "$FAKE/pending-$sha" ]; then
+				read -r left n <"$FAKE/pending-$sha"
+				if [ "$left" -gt 0 ]; then
+					echo 1
+					left=$((left - 1))
+					echo "$left $n" >"$FAKE/pending-$sha"
+					if [ "$left" = 0 ] && [ "$n" != - ]; then
+						echo "APPROVED $sha" >>"$FAKE/reviews-$n"
+					fi
+				else
+					echo 0
+				fi
+			else
+				echo 0
+			fi
 			;;
 		# Whether an open PR targets the merged branch: none unless a test says.
 		"repos/$REPO/pulls")
@@ -133,6 +171,19 @@ fi
 [ ! -f "$FAKE/fail" ]
 """
 
+# Never really sleeps: records the call and moves the fake clock instead.
+FAKE_SLEEP = """#!/bin/bash
+echo "sleep $*" >>"$FAKE/calls"
+echo $(($(cat "$FAKE/clock") + $1)) >"$FAKE/clock"
+# What changes while the sweep sleeps, when a test says.
+[ ! -f "$FAKE/on-sleep" ] || . "$FAKE/on-sleep"
+"""
+
+# The fake clock, in seconds. A test makes every gh call take api-seconds.
+FAKE_DATE = """#!/bin/bash
+cat "$FAKE/clock"
+"""
+
 JQ_DIR = os.path.dirname(shutil.which("jq") or "/usr/bin/jq")
 HEAD = "a" * 40
 OLD = "b" * 40
@@ -143,12 +194,20 @@ def pr(number, author=OWNER, head_repo=REPO, ref="feat/x", sha=HEAD, draft=False
 
 
 def sweep(tmp_path: Path, prs: list[str], reviews: dict[int, list[str]], fail: bool = False,
-          states: dict[int, str] | None = None, broken: tuple[str, ...] = ()):
+          states: dict[int, str] | None = None, broken: tuple[str, ...] = (),
+          pending: dict[str, tuple[int, int | str]] | None = None, wait: int = 600):
     script = yaml.safe_load(WORKFLOW.read_text())["jobs"]["sweep"]["steps"][0]["run"]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(FAKE_GH)
     (bin_dir / "gh").chmod(0o755)
+    (bin_dir / "sleep").write_text(FAKE_SLEEP)
+    (bin_dir / "sleep").chmod(0o755)
+    (bin_dir / "date").write_text(FAKE_DATE)
+    (bin_dir / "date").chmod(0o755)
+    (tmp_path / "clock").write_text("1000\n")
+    for sha, (rounds, number) in (pending or {}).items():
+        (tmp_path / f"pending-{sha}").write_text(f"{rounds} {number}\n")
     (tmp_path / "prs").write_text("".join(f"{line}\n" for line in prs))
     for number, lines in reviews.items():
         (tmp_path / f"reviews-{number}").write_text("".join(f"{line}\n" for line in lines))
@@ -165,7 +224,7 @@ def sweep(tmp_path: Path, prs: list[str], reviews: dict[int, list[str]], fail: b
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(tmp_path / "sweep.sh")],
         # jq as on the runner, where ubuntu-latest has it.
         env={"PATH": f"{bin_dir}:{JQ_DIR}:/usr/bin:/bin", "FAKE": str(tmp_path), "REPO": REPO,
-             "OWNER": OWNER},
+             "OWNER": OWNER, "POLL_SECONDS": "30", "WAIT_SECONDS": str(wait)},
         capture_output=True, text=True,
     )
     merges = [c for c in (tmp_path / "calls").read_text().splitlines() if c.startswith("pr merge")]
@@ -323,3 +382,139 @@ def test_sweep_with_no_open_prs(tmp_path):
     result, merges = sweep(tmp_path, [], {})
     assert result.returncode == 0, result.stderr
     assert merges == []
+
+
+def calls(tmp_path: Path) -> list[str]:
+    return (tmp_path / "calls").read_text().splitlines()
+
+
+def rounds(tmp_path: Path) -> int:
+    return sum(1 for c in calls(tmp_path) if "pulls?state=open" in c)
+
+
+def sleeps(tmp_path: Path) -> list[str]:
+    return [c for c in calls(tmp_path) if c.startswith("sleep")]
+
+
+def test_a_review_still_running_is_waited_for(tmp_path):
+    # Copilot's review usually lands after CI, and nothing it starts can start
+    # a sweep, so the sweep waits for it and merges in a later round.
+    result, merges = sweep(tmp_path, [pr(1)], {1: [f"APPROVED {OLD}"]}, pending={HEAD: (2, 1)})
+    assert result.returncode == 0, result.stderr
+    assert merges == [merge(1)]
+    assert rounds(tmp_path) == 3
+    assert sleeps(tmp_path) == ["sleep 30", "sleep 30"]
+    assert "Copilot is still reviewing #1; looking again in 30s" in result.stdout
+    assert "::warning" not in result.stdout
+
+
+def test_a_pr_ready_while_waiting_merges_in_that_round(tmp_path):
+    # Every round goes over every PR, not only the one being waited for, and
+    # a PR merged in one round is not tried again in the next.
+    result, merges = sweep(
+        tmp_path,
+        [pr(1), pr(2, sha=OLD)],
+        {1: [f"APPROVED {HEAD}"], 2: []},
+        pending={OLD: (1, 2)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert merges == [merge(1), merge(2, OLD)]
+    assert rounds(tmp_path) == 2
+
+
+def test_a_pr_not_waited_for_that_becomes_ready_merges_in_a_later_round(tmp_path):
+    # #1 is approved but its gates are still running, so it is not pending;
+    # #2's review keeps the sweep waiting. Once #1's gates pass, a later round
+    # merges it, which only a round over every PR does.
+    third = "c" * 40
+    (tmp_path / "state-1").write_text("BLOCKED\n")
+    (tmp_path / "on-sleep").write_text('echo CLEAN >"$FAKE/state-1"\n')
+    result, merges = sweep(
+        tmp_path,
+        [pr(1), pr(2, sha=third)],
+        {1: [f"APPROVED {HEAD}"]},
+        pending={third: (3, "-")},
+    )
+    assert result.returncode == 0, result.stderr
+    assert merges == [merge(1)]
+    assert rounds(tmp_path) == 4
+
+
+def test_nothing_running_means_one_round_and_no_sleep(tmp_path):
+    # No review running and none approving: nothing to wait for.
+    result, merges = sweep(tmp_path, [pr(1), pr(2)], {1: [f"COMMENTED {HEAD}"]})
+    assert result.returncode == 0, result.stderr
+    assert merges == []
+    assert rounds(tmp_path) == 1
+    assert sleeps(tmp_path) == []
+
+
+def test_only_a_pr_it_would_merge_is_waited_for(tmp_path):
+    # A review running on a draft, a fork or someone else's PR changes nothing.
+    result, merges = sweep(
+        tmp_path,
+        [pr(1, draft=True), pr(2, author="someone"), pr(3, head_repo="someone/fork")],
+        {},
+        pending={HEAD: (99, "-")},
+    )
+    assert result.returncode == 0, result.stderr
+    assert merges == []
+    assert rounds(tmp_path) == 1
+    assert "check-runs" not in (tmp_path / "calls").read_text()
+
+
+def test_the_wait_stops_at_its_limit_without_merging(tmp_path):
+    result, merges = sweep(tmp_path, [pr(1)], {}, pending={HEAD: (99, "-")}, wait=60)
+    assert result.returncode == 0, result.stderr
+    assert merges == []
+    assert rounds(tmp_path) == 3
+    assert sleeps(tmp_path) == ["sleep 30", "sleep 30"]
+    assert "::notice::Copilot is still reviewing #1 after 60s" in result.stdout
+
+
+def test_a_failed_check_run_lookup_warns_and_does_not_wait(tmp_path):
+    result, merges = sweep(tmp_path, [pr(1), pr(2)], {2: [f"APPROVED {HEAD}"]},
+                           pending={HEAD: (99, "-")}, broken=("checkruns-fail",))
+    assert result.returncode == 1
+    assert merges == [merge(2)]
+    assert "::warning::#1: could not tell whether Copilot is still reviewing it" in result.stdout
+    assert rounds(tmp_path) == 1
+    assert sleeps(tmp_path) == []
+
+
+def test_the_check_run_lookup_names_copilots_review(tmp_path):
+    sweep(tmp_path, [pr(1)], {})
+    assert any(
+        (f"api repos/{REPO}/commits/{HEAD}/check-runs"
+         "?check_name=copilot-pull-request-reviewer&per_page=100") in c
+        for c in calls(tmp_path)
+    )
+
+
+def test_an_approval_landing_between_the_two_reads_still_merges(tmp_path):
+    # The reviews read stale, then the check run reads completed: the sweep
+    # reads the reviews again rather than leave it for the hourly schedule.
+    (tmp_path / f"race-{HEAD}").write_text("1\n")
+    result, merges = sweep(tmp_path, [pr(1)], {1: []})
+    assert result.returncode == 0, result.stderr
+    assert merges == [merge(1)]
+    assert rounds(tmp_path) == 1
+    assert sleeps(tmp_path) == []
+
+
+def test_the_limit_counts_the_api_calls_and_caps_the_last_sleep(tmp_path):
+    # Each gh call takes 7s here, so a round of 3 calls takes 21s: the wait
+    # ends by the clock, and a sleep only fills what is left. The round after
+    # the last sleep may run past the limit, by one round at most.
+    (tmp_path / "api-seconds").write_text("7\n")
+    result, merges = sweep(tmp_path, [pr(1)], {}, pending={HEAD: (99, "-")}, wait=100)
+    assert result.returncode == 0, result.stderr
+    assert merges == []
+    assert sleeps(tmp_path) == ["sleep 30", "sleep 21"]
+    assert "::notice::Copilot is still reviewing #1 after 121s" in result.stdout
+
+
+def test_the_job_timeout_covers_the_wait(workflow):
+    job = workflow["jobs"]["sweep"]
+    env = job["steps"][0]["env"]
+    assert int(env["WAIT_SECONDS"]) + 5 * 60 <= job["timeout-minutes"] * 60

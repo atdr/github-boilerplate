@@ -21,6 +21,11 @@
 # default branch, so a PR never runs its own version. No `workflow_dispatch`
 # either: a manual run can pick a PR branch's copy.
 #
+# Copilot's review usually finishes after CI, and no run it starts can start a
+# sweep. So while Copilot is still reviewing the head of a PR the sweep would
+# otherwise merge, the sweep waits, going over every open PR again every 30
+# seconds for up to 10 minutes. A slower review waits for the hourly schedule.
+#
 # A merge made with GITHUB_TOKEN starts no `push` workflow, so after each merge
 # the sweep starts ci and checks on the default branch itself: a dispatch is one
 # of the events that token may start.
@@ -33,19 +38,21 @@ on:
   # The sweep reads every open PR from the API and ignores the triggering run,
   # so whichever finishes last sees the PR ready. Not Copilot's own review
   # workflow: GitHub holds every run Copilot starts for manual approval, so
-  # one it triggers never runs, and a review that finishes after CI waits for
-  # the next sweep.
+  # one it triggers never runs. A review that finishes after CI is caught by
+  # the sweep's wait for reviews still running, or else by the schedule.
   workflow_run:
     workflows: [ci, checks, pull-request]
     types: [completed]
   # A backstop for what no run announces, such as a review thread resolved
-  # after the last run finished. Best effort, so it can lag well past the hour.
+  # after the last run finished, or a review that outlasted the sweep's wait.
+  # Best effort, so it can lag well past the hour.
   schedule:
     - cron: "17 * * * *"
 
 permissions: {}
 
 # One sweep at a time; a queued one does the same thing, so none is cancelled.
+# A waiting sweep holds the group, and its rounds see what a queued one would.
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
@@ -53,7 +60,8 @@ concurrency:
 jobs:
   sweep:
     name: merge owner PRs that Copilot approved
-    timeout-minutes: 10
+    # The wait for a review still running, plus the API calls around it.
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       actions: write # starting ci and checks on the merge
@@ -65,105 +73,157 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
+          # How often to look again while Copilot is still reviewing, and for
+          # how long in all.
+          POLL_SECONDS: 30
+          WAIT_SECONDS: 600
         run: |
           copilot='copilot-pull-request-reviewer[bot]'
           failed=0
+          poll=${POLL_SECONDS:-30}
+          limit=${WAIT_SECONDS:-600}
+          # By the clock, so the API calls of every round count too, not just
+          # the sleeps; otherwise a long wait could reach the job's timeout.
+          start=$(date +%s)
+          # Copilot's latest review of PR $1 as "<state> <commit>", empty for
+          # none. Reviews come oldest first, so the last line is the latest.
+          latest_review() {
+            local reviews
+            reviews=$(gh api --paginate "repos/$REPO/pulls/$1/reviews?per_page=100" \
+              --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]")
+                | "\(.state) \(.commit_id)"') || return
+            printf '%s\n' "$reviews" | tail -n 1
+          }
           # Read from the API, the same for both triggers.
           default_branch=$(gh api "repos/$REPO" --jq .default_branch)
           [ -n "$default_branch" ] || exit 1
-          # Empty fields print as "-": a tab is whitespace to `read`, so an
-          # empty field would shift the ones after it.
-          # Into the default branch only: the ruleset that makes a merge wait
-          # for the gates covers that branch alone.
-          prs=$(gh api --paginate \
-            "repos/$REPO/pulls?state=open&base=$default_branch&per_page=100" \
-            --jq '.[] | [.number, .user.login, (.head.repo.full_name // "-"),
-              .head.ref, .head.sha, .draft,
-              (.auto_merge.enabled_by.login // "-")] | @tsv')
-          while IFS=$'\t' read -r number author head_repo head_ref head_sha draft enabled_by <&3; do
-            [ -n "$number" ] || continue
-            # The owner's PRs from a branch in this repo, never a fork.
-            if [ "$author" != "$OWNER" ] || [ "$head_repo" != "$REPO" ]; then
-              continue
-            fi
-            case "$author" in dependabot\[bot\] | github-actions\[bot\]) continue ;; esac
-            case "$head_ref" in dependabot/* | release-please--*) continue ;; esac
-            # A draft is how the owner holds a PR back from this pilot.
-            [ "$draft" = false ] || continue
-            # Auto-merge the owner switched on is the owner's call.
-            [ "$enabled_by" = - ] || continue
+          # Rounds: each reads the open PRs afresh and goes over every one, so
+          # a PR that becomes ready while the sweep waits still merges. Another
+          # round only while Copilot is still reviewing a PR it would merge.
+          while :; do
+            pending=
+            # Empty fields print as "-": a tab is whitespace to `read`, so an
+            # empty field would shift the ones after it.
+            # Into the default branch only: the ruleset that makes a merge wait
+            # for the gates covers that branch alone.
+            prs=$(gh api --paginate \
+              "repos/$REPO/pulls?state=open&base=$default_branch&per_page=100" \
+              --jq '.[] | [.number, .user.login, (.head.repo.full_name // "-"),
+                .head.ref, .head.sha, .draft,
+                (.auto_merge.enabled_by.login // "-")] | @tsv')
+            while IFS=$'\t' read -r number author head_repo head_ref head_sha draft enabled_by <&3; do
+              [ -n "$number" ] || continue
+              # The owner's PRs from a branch in this repo, never a fork.
+              if [ "$author" != "$OWNER" ] || [ "$head_repo" != "$REPO" ]; then
+                continue
+              fi
+              case "$author" in dependabot\[bot\] | github-actions\[bot\]) continue ;; esac
+              case "$head_ref" in dependabot/* | release-please--*) continue ;; esac
+              # A draft is how the owner holds a PR back from this pilot.
+              [ "$draft" = false ] || continue
+              # Auto-merge the owner switched on is the owner's call.
+              [ "$enabled_by" = - ] || continue
 
-            # Per PR, so one failed call never stops the rest of the sweep.
-            # Reviews come oldest first, so the last line is Copilot's latest.
-            if ! reviews=$(gh api --paginate "repos/$REPO/pulls/$number/reviews?per_page=100" \
-              --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]")
-                | "\(.state) \(.commit_id)"'); then
-              echo "::warning::#$number: could not read its reviews"
-              failed=1
-              continue
-            fi
-            latest=$(printf '%s\n' "$reviews" | tail -n 1)
-            [ "$latest" = "APPROVED $head_sha" ] || continue
+              # Per PR, so one failed call never stops the rest of the sweep.
+              if ! latest=$(latest_review "$number"); then
+                echo "::warning::#$number: could not read its reviews"
+                failed=1
+                continue
+              fi
+              if [ "$latest" != "APPROVED $head_sha" ]; then
+                # Copilot's review runs as a check run on the head commit. While
+                # one has not completed, the sweep waits for its verdict. Only a
+                # wait: the merge still needs an approval of this head. A failed
+                # lookup is not counted as a review running.
+                if ! running=$(gh api \
+                  "repos/$REPO/commits/$head_sha/check-runs?check_name=copilot-pull-request-reviewer&per_page=100" \
+                  --jq '[.check_runs[] | select(.status != "completed")] | length'); then
+                  echo "::warning::#$number: could not tell whether Copilot is still reviewing it"
+                  failed=1
+                  continue
+                elif [ "$running" != 0 ]; then
+                  pending="$pending #$number"
+                  continue
+                fi
+                # No review running: one may have finished between the two
+                # reads, so read the reviews once more before passing it over.
+                if ! latest=$(latest_review "$number"); then
+                  echo "::warning::#$number: could not read its reviews"
+                  failed=1
+                  continue
+                fi
+                [ "$latest" = "APPROVED $head_sha" ] || continue
+              fi
 
-            # Merge only once GitHub reports the PR mergeable with its required
-            # checks passed; until then the next sweep looks again.
-            if ! state=$(gh pr view "$number" --repo "$REPO" --json mergeStateStatus \
-              --jq .mergeStateStatus); then
-              echo "::warning::#$number: could not read its merge state"
-              failed=1
-              continue
-            fi
-            case "$state" in
-            CLEAN | UNSTABLE | HAS_HOOKS) ;;
-            *) continue ;;
-            esac
-            # GitHub refuses unless the head is still the approved commit.
-            if gh pr merge --squash --match-head-commit "$head_sha" \
-              --repo "$REPO" "$number"; then
-              echo "::notice::#$number: merged $head_sha, which $copilot approved"
-              for workflow in ci.yml checks.yml; do
-                if ! gh workflow run "$workflow" --ref "$default_branch" --repo "$REPO"; then
-                  echo "::warning::#$number: merged, but could not start $workflow on $default_branch"
+              # Merge only once GitHub reports the PR mergeable with its required
+              # checks passed; until then the next sweep looks again.
+              if ! state=$(gh pr view "$number" --repo "$REPO" --json mergeStateStatus \
+                --jq .mergeStateStatus); then
+                echo "::warning::#$number: could not read its merge state"
+                failed=1
+                continue
+              fi
+              case "$state" in
+              CLEAN | UNSTABLE | HAS_HOOKS) ;;
+              *) continue ;;
+              esac
+              # GitHub refuses unless the head is still the approved commit.
+              if gh pr merge --squash --match-head-commit "$head_sha" \
+                --repo "$REPO" "$number"; then
+                echo "::notice::#$number: merged $head_sha, which $copilot approved"
+                for workflow in ci.yml checks.yml; do
+                  if ! gh workflow run "$workflow" --ref "$default_branch" --repo "$REPO"; then
+                    echo "::warning::#$number: merged, but could not start $workflow on $default_branch"
+                    failed=1
+                  fi
+                done
+                # A dispatch runs on the branch tip at that moment, so a merge
+                # landing before either one leaves this commit without that run.
+                # Checked after both: the tip only moves forward, so a tip still
+                # at the merge commit means both ran on it. Said loudly rather
+                # than threading a revision through every reusable workflow; the
+                # tip's runs still cover the combined result.
+                merged=$(gh pr view "$number" --repo "$REPO" --json mergeCommit \
+                  --jq .mergeCommit.oid || true)
+                tip=$(gh api "repos/$REPO/commits/$default_branch" --jq .sha || true)
+                if [ -z "$merged" ] || [ "$merged" != "$tip" ]; then
+                  echo "::warning::#$number: $default_branch moved past its merge commit ${merged:-(unknown)} before its ci and checks runs started, so they may test ${tip:-a later commit} instead"
                   failed=1
                 fi
-              done
-              # A dispatch runs on the branch tip at that moment, so a merge
-              # landing before either one leaves this commit without that run.
-              # Checked after both: the tip only moves forward, so a tip still
-              # at the merge commit means both ran on it. Said loudly rather
-              # than threading a revision through every reusable workflow; the
-              # tip's runs still cover the combined result.
-              merged=$(gh pr view "$number" --repo "$REPO" --json mergeCommit \
-                --jq .mergeCommit.oid || true)
-              tip=$(gh api "repos/$REPO/commits/$default_branch" --jq .sha || true)
-              if [ -z "$merged" ] || [ "$merged" != "$tip" ]; then
-                echo "::warning::#$number: $default_branch moved past its merge commit ${merged:-(unknown)} before its ci and checks runs started, so they may test ${tip:-a later commit} instead"
+                # GitHub deletes a head branch on merge only when a person
+                # merges, never for a merge made with GITHUB_TOKEN, so the sweep
+                # does it. Last, and apart from the merge, so a failed delete
+                # never skips the dispatches. Kept while an open PR targets the
+                # branch, as a stacked one does, which deleting it would close.
+                # A branch name may hold `&`, `#` or `?`, so it is encoded: as a
+                # -f field in the query, and by jq in the path, keeping slashes.
+                # Unencoded, `feat/x#1` would delete `feat/x`.
+                ref_path=$(jq -rn --arg b "$head_ref" '$b | @uri | gsub("%2F"; "/")')
+                if ! stacked=$(gh api -X GET "repos/$REPO/pulls" -f state=open \
+                  -f base="$head_ref" -f per_page=1 --jq length); then
+                  echo "::warning::#$number: merged, but could not tell whether a PR targets $head_ref, so kept it"
+                  failed=1
+                elif [ "$stacked" != 0 ]; then
+                  echo "::notice::#$number: kept $head_ref, which an open PR targets"
+                elif ! gh api -X DELETE "repos/$REPO/git/refs/heads/$ref_path" --silent; then
+                  echo "::warning::#$number: merged, but could not delete $head_ref"
+                  failed=1
+                fi
+              else
+                echo "::warning::#$number: could not merge $head_sha"
                 failed=1
               fi
-              # GitHub deletes a head branch on merge only when a person
-              # merges, never for a merge made with GITHUB_TOKEN, so the sweep
-              # does it. Last, and apart from the merge, so a failed delete
-              # never skips the dispatches. Kept while an open PR targets the
-              # branch, as a stacked one does, which deleting it would close.
-              # A branch name may hold `&`, `#` or `?`, so it is encoded: as a
-              # -f field in the query, and by jq in the path, keeping slashes.
-              # Unencoded, `feat/x#1` would delete `feat/x`.
-              ref_path=$(jq -rn --arg b "$head_ref" '$b | @uri | gsub("%2F"; "/")')
-              if ! stacked=$(gh api -X GET "repos/$REPO/pulls" -f state=open \
-                -f base="$head_ref" -f per_page=1 --jq length); then
-                echo "::warning::#$number: merged, but could not tell whether a PR targets $head_ref, so kept it"
-                failed=1
-              elif [ "$stacked" != 0 ]; then
-                echo "::notice::#$number: kept $head_ref, which an open PR targets"
-              elif ! gh api -X DELETE "repos/$REPO/git/refs/heads/$ref_path" --silent; then
-                echo "::warning::#$number: merged, but could not delete $head_ref"
-                failed=1
-              fi
-            else
-              echo "::warning::#$number: could not merge $head_sha"
-              failed=1
+            done 3< <(printf '%s\n' "$prs")
+            [ -n "$pending" ] || break
+            waited=$(($(date +%s) - start))
+            if [ "$waited" -ge "$limit" ]; then
+              echo "::notice::Copilot is still reviewing$pending after ${waited}s; the hourly sweep looks again"
+              break
             fi
-          done 3<<EOF
-          $prs
-          EOF
+            # Never past the limit, however long the round took.
+            nap=$poll
+            [ "$nap" -le $((limit - waited)) ] || nap=$((limit - waited))
+            echo "Copilot is still reviewing$pending; looking again in ${nap}s"
+            sleep "$nap"
+          done
           exit "$failed"
