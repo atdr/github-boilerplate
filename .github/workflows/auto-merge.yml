@@ -1,7 +1,7 @@
 name: auto-merge
 
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] nothing from the PR is checked out or run
 
 permissions: {}
 
@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   dependabot:
-    uses: ./.github/workflows/dependabot-auto-merge.yml
+    uses: ./.github/workflows/dependabot-auto-merge.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
     permissions:
       contents: write
       pull-requests: write

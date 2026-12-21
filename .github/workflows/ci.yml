@@ -32,6 +32,13 @@ jobs:
       - run: pip install -r requirements-dev.txt
       # The template workflows too: they are what callers actually run.
       - run: actionlint .github/workflows/*.yml template/*/.github/workflows/*.yml
+      # Security lint, with the policy in zizmor.yml. Offline, so a run depends
+      # on neither the API nor a token: that skips the four audits that ask
+      # GitHub about a SHA or tag, and Dependabot's alerts cover the known
+      # vulnerable actions among them.
+      - run: >-
+          zizmor --offline --config zizmor.yml
+          .github/workflows/*.yml template/*/.github/workflows/*.yml
 
   shellcheck:
     name: shellcheck
@@ -124,7 +131,9 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           for result in $RESULTS; do
+            # Anything else fails, such as the `abandoned` of a job that never got a runner.
             case "$result" in
-              failure|cancelled) echo "::error::a required job finished as $result"; exit 1 ;;
+              success|skipped) ;;
+              *) echo "::error::a required job finished as $result"; exit 1 ;;
             esac
           done

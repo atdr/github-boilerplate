@@ -105,8 +105,10 @@ writable `contents` token.
 ### Gates
 
 Each caller workflow ends in one gate job (`ci gate`, `checks gate`,
-`pull-request gate`) that `needs:` every other job and fails if any failed or
-was cancelled. Branch protection requires the gates and nothing else.
+`pull-request gate`) that `needs:` every other job and fails unless each one
+succeeded or was skipped. Branch protection requires the gates and nothing else.
+The gate lists the results it accepts, not the ones it rejects: GitHub reports a
+job that never got a runner as `abandoned`, which its docs do not list.
 
 A gate runs `if: ${{ !cancelled() }}`, not `always()`. A run superseded by a
 newer one is cancelled, and with `always()` its gate would still report a
@@ -122,6 +124,18 @@ names it does not control.
 Absence of a check is not a passing check. A run held for approval (the release
 PR's, see below) produces no check runs, and `gh pr checks` then exits 0. Before
 merging, confirm each gate reported.
+
+### Workflows are linted for security [workflow-lint]
+
+`ci.yml` runs actionlint for validity and zizmor for security mistakes, over
+this repo's workflows and the template's, so `ci gate` fails on a new finding.
+`zizmor.yml` holds the policy. It runs offline, so a run needs neither a token
+nor the API. Fix a finding, or ignore it as narrowly as zizmor allows, with its
+reason beside it: an inline `# zizmor: ignore[audit] reason`, or an entry in
+`zizmor.yml` for a template file, where a comment would be copied into callers.
+Never disable an audit. Actions in jobs holding a write or OIDC token are pinned
+by SHA and the rest by major tag; zizmor accepts either, and the guard test
+enforces which.
 
 ## Testing and coverage
 

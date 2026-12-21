@@ -21,10 +21,10 @@ jobs:
   # The same reusable workflows every caller pins, run from this commit, so a
   # change to one is exercised here before any caller can pin it.
   markdown:
-    uses: ./.github/workflows/markdown.yml
+    uses: ./.github/workflows/markdown.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   conventions:
-    uses: ./.github/workflows/conventions.yml
+    uses: ./.github/workflows/conventions.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   gate:
     name: checks gate
@@ -40,7 +40,9 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           for result in $RESULTS; do
+            # Anything else fails, such as the `abandoned` of a job that never got a runner.
             case "$result" in
-              failure|cancelled) echo "::error::a required job finished as $result"; exit 1 ;;
+              success|skipped) ;;
+              *) echo "::error::a required job finished as $result"; exit 1 ;;
             esac
           done

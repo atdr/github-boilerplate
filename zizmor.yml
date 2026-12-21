@@ -1,0 +1,19 @@
+# Configuration for zizmor, the workflow security linter ci.yml runs over this
+# repo's workflows and the template's. Run it as AGENTS.md shows.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # STANDARDS.md pins by SHA only the actions in jobs that hold a write or
+        # OIDC token, and leaves the rest on major tags. zizmor cannot tell the
+        # two kinds of job apart, so it accepts either pin here; the guard test
+        # in tests/ enforces the split.
+        "*": ref-pin
+  dangerous-triggers:
+    ignore:
+      # The template's auto-merge.yml runs on pull_request_target on purpose and
+      # checks out and runs nothing from the PR (STANDARDS.md, auto-merge). The
+      # copies in .github/workflows carry an inline ignore instead, but this one
+      # is copied into callers, and an inline comment would travel with it.
+      # zizmor matches the file name alone here, not its directory.
+      - auto-merge.yml:6:3
