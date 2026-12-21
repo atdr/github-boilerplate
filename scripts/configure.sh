@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Applies the repository settings in STANDARDS.md to a GitHub repo: merge
 # rules, security features, the default workflow token, the main ruleset, the
-# release tag ruleset, and the deployment environments its workflows publish
+# release tag ruleset, the Actions policy that lets auto-merge.yml run on
+# pull_request_target, and the deployment environments its workflows publish
 # from.
 #
 # Usage: scripts/configure.sh <owner/repo> [--apply|--diff]
@@ -17,8 +18,9 @@
 # Prints what it would change, and changes nothing, unless --apply is given.
 # --diff compares the repo's live merge and Actions settings with settings/,
 # reports classic branch protection, which the ruleset does not replace,
-# checks the release tag ruleset in a public repo, and checks the branch policy
-# of each publishing environment the workflows name. In a public repo it then
+# checks the release tag ruleset and the auto-merge Actions policy in a public
+# repo, and checks the branch policy of each publishing environment the
+# workflows name. In a public repo it then
 # notes each part of the repository profile that is missing, without failing.
 # Actions may open PRs only in a repo whose workflows run release-please.
 # Needs an authenticated gh. Written for bash 3.2 (macOS's stock /bin/bash).
@@ -89,12 +91,72 @@ tag_ruleset_drift() {
 		| "  ruleset \($name) \(.key): \($live[.key] | tojson) -> \(.value | tojson)"'
 }
 
+# The repository Actions policy that lets auto-merge.yml run on
+# pull_request_target, which GitHub blocks by default in public repos, found by
+# its name in settings/actions-policy-auto-merge.json. Sent to every public
+# repo, so it is already there when the PR adding auto-merge.yml merges; it
+# covers only that path, so it does nothing where the file is absent. The
+# default block does not apply to private repos. A public repo whose
+# auto-merge.yml runs on any other event too gets none, and loses one it has,
+# since a policy allowing only pull_request_target would stop those runs.
+auto_merge_policy_file=$settings/actions-policy-auto-merge.json
+
+# The policy's id, empty where the repo has none. The list answers an object
+# whose policies array holds each policy without its conditions or rules.
+# Only the first, should two share the name. Cut in the shell, not with head,
+# which would stop reading early and break the pipe under pipefail.
+auto_merge_policy_id() {
+	local ids name
+	name=$(jq -r .name "$auto_merge_policy_file")
+	ids=$(gh api --paginate "repos/$repo/actions/policies" \
+		--jq ".policies[] | select(.name == \"$name\") | .id") || return
+	printf '%s\n' "${ids%%$'\n'*}"
+}
+
+# Where the policy differs from the settings file, as `key: live -> tracked`
+# lines, or one line where it is missing. Compared on what the file sets:
+# enforcement, the workflows it covers and its rules. `|| return` because a
+# failed read inside $(...) would otherwise read as a missing policy.
+auto_merge_policy_drift() {
+	local id name
+	name=$(jq -r .name "$auto_merge_policy_file")
+	id=$(auto_merge_policy_id) || return
+	if [ -z "$id" ]; then
+		echo "  actions policy $name: missing ->" \
+			"$(jq -r '.rules[].parameters.allowed_events | join(", ")' "$auto_merge_policy_file") for" \
+			"$(jq -r '.conditions.workflow_path.include | join(", ")' "$auto_merge_policy_file")"
+		return
+	fi
+	gh api "repos/$repo/actions/policies/$id" | jq -r --arg name "$name" \
+		--slurpfile want "$auto_merge_policy_file" '
+		def shape: {enforcement,
+			include: (.conditions.workflow_path.include // [] | sort),
+			exclude: (.conditions.workflow_path.exclude // [] | sort),
+			rules: ([.rules[]? | {type, parameters: ((.parameters // {})
+				| map_values(if type == "array" then sort else . end))}] | sort)};
+		shape as $live | $want[0] | shape | to_entries[]
+		| select($live[.key] != .value)
+		| "  actions policy \($name) \(.key): \($live[.key] | tojson) -> \(.value | tojson)"'
+}
+
+# One line where the repo still has the policy although its auto-merge.yml
+# runs on another event, which the policy blocks.
+auto_merge_policy_stale() {
+	local id
+	id=$(auto_merge_policy_id) || return
+	if [ -n "$id" ]; then
+		echo "  actions policy $(jq -r .name "$auto_merge_policy_file"): present ->" \
+			"removed, since auto-merge.yml runs on events it blocks"
+	fi
+}
+
 # A repo running release-please lets Actions open PRs, because release-please
 # opens its release PR with GITHUB_TOKEN; every other repo keeps it off.
 #
 # Any doubt aborts rather than guessing: a wrong `false` here would make
 # --apply switch the permission off in a repo whose releases need it.
 uses_release_please=false
+auto_merge_on_other_event=false
 workflow_settings=$(mktemp)
 repository_settings=$(mktemp)
 api_error=$(mktemp)
@@ -147,6 +209,33 @@ $stem gate
 				printf '%s\n' "$job_names" | sed -n 's/^?/  /p' >&2
 				echo "Write each job's name: as one line in a block mapping, then rerun." >&2
 				exit 1
+			fi
+			;;
+		esac
+		;;
+	.github/workflows/auto-merge.yml)
+		# Read from its top level on:, so an event named only in a comment, a
+		# name or a step never counts. A declaration the awk script cannot
+		# read prints `?...`; stop rather than guess, since a wrong guess
+		# either blocks the workflow or withholds the policy it needs.
+		triggers=$(printf '%s\n' "$decoded" | awk -f "$here/scripts/workflow-triggers.awk")
+		case "
+$triggers
+" in
+		*"
+?"*)
+			# Only where the answer is used: a private repo gets no policy.
+			if [ "$visibility" = public ]; then
+				echo "cannot tell which events $path runs on:" >&2
+				printf '%s\n' "$triggers" | sed -n 's/^?/  /p' >&2
+				echo "Write on: as one event, a one line list or a block, then rerun." >&2
+				exit 1
+			fi
+			;;
+		*)
+			# Any event but pull_request_target, which the policy would block.
+			if printf '%s\n' "$triggers" | grep -vx pull_request_target >/dev/null; then
+				auto_merge_on_other_event=true
 			fi
 			;;
 		esac
@@ -215,6 +304,15 @@ if [ "$visibility" = public ] && [ -n "$gates" ]; then
 	auto_merge=true
 else
 	auto_merge=false
+fi
+needs_auto_merge_policy=false
+drops_auto_merge_policy=false
+if [ "$visibility" = public ]; then
+	if [ "$auto_merge_on_other_event" = true ]; then
+		drops_auto_merge_policy=true
+	else
+		needs_auto_merge_policy=true
+	fi
 fi
 jq --argjson auto_merge "$auto_merge" '. + {allow_auto_merge: $auto_merge}' \
 	"$settings/repository.json" >"$repository_settings"
@@ -400,6 +498,12 @@ if [ "$mode" = --diff ]; then
 	if [ "$visibility" = public ]; then
 		tags=$(tag_ruleset_drift)
 	fi
+	policy=
+	if [ "$needs_auto_merge_policy" = true ]; then
+		policy=$(auto_merge_policy_drift)
+	elif [ "$drops_auto_merge_policy" = true ]; then
+		policy=$(auto_merge_policy_stale)
+	fi
 	environment_drift=
 	for name in npm-release pypi; do
 		if names_environment "$name"; then
@@ -409,12 +513,13 @@ if [ "$mode" = --diff ]; then
 	if names_environment npm-prerelease; then
 		check_environment npm-prerelease any
 	fi
-	if [ -n "$repository$workflow$classic$tags$environment_drift" ]; then
+	if [ -n "$repository$workflow$classic$tags$policy$environment_drift" ]; then
 		echo "$repo differs from settings/ (live -> tracked):"
 		[ -z "$repository" ] || echo "$repository"
 		[ -z "$workflow" ] || echo "$workflow"
 		[ -z "$classic" ] || echo "$classic"
 		[ -z "$tags" ] || echo "$tags"
+		[ -z "$policy" ] || echo "$policy"
 		[ -z "$environment_drift" ] || printf '%s' "$environment_drift"
 		profile_notes
 		exit 1
@@ -538,6 +643,28 @@ $workflows
 	else
 		run gh api -X POST "repos/$repo/rulesets" --silent \
 			--input "$settings/ruleset-tags.json"
+	fi
+	# The policy before auto-merge goes on, so no auto-merge run starts while
+	# GitHub still blocks its event. Updated in place where it exists, so
+	# rerunning never adds a second one.
+	if [ "$needs_auto_merge_policy" = true ]; then
+		echo "allows pull_request_target for .github/workflows/auto-merge.yml:" \
+			"Actions policy \"$(jq -r .name "$auto_merge_policy_file")\""
+		existing=$(auto_merge_policy_id)
+		if [ -n "$existing" ]; then
+			run gh api -X PUT "repos/$repo/actions/policies/$existing" --silent \
+				--input "$auto_merge_policy_file"
+		else
+			run gh api -X POST "repos/$repo/actions/policies" --silent \
+				--input "$auto_merge_policy_file"
+		fi
+	elif [ "$drops_auto_merge_policy" = true ]; then
+		existing=$(auto_merge_policy_id)
+		if [ -n "$existing" ]; then
+			echo "removes Actions policy \"$(jq -r .name "$auto_merge_policy_file")\":" \
+				"auto-merge.yml runs on events it blocks"
+			run gh api -X DELETE "repos/$repo/actions/policies/$existing" --silent
+		fi
 	fi
 	if [ "$auto_merge" = true ]; then
 		run gh api -X PATCH "repos/$repo" --silent -F allow_auto_merge=true
