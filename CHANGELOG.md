@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.5.0](https://github.com/atdr/github-boilerplate/compare/v1.4.0...v1.5.0) (2026-12-21)
+
+
+### Features
+
+* **configure:** create the auto-merge Actions policy on public repos ([#107](https://github.com/atdr/github-boilerplate/issues/107)) ([3e08dc3](https://github.com/atdr/github-boilerplate/commit/3e08dc3491fae28f33119021db160635ab21b717))
+* **configure:** note missing repository profile parts in --diff ([#91](https://github.com/atdr/github-boilerplate/issues/91)) ([ea5b08a](https://github.com/atdr/github-boilerplate/commit/ea5b08ad448fecb2debe3a07eb66b889ec90e2ea))
+* **configure:** protect release tags with a tag ruleset ([#85](https://github.com/atdr/github-boilerplate/issues/85)) ([151f392](https://github.com/atdr/github-boilerplate/commit/151f392ea2a053b27075ae6d3c209d45c8180d05))
+* **conventions:** fail a job that builds where it can mint a credential ([#101](https://github.com/atdr/github-boilerplate/issues/101)) ([c2f7dea](https://github.com/atdr/github-boilerplate/commit/c2f7dea78e6eb31cb416338b9439503a87af0f57))
+
+
+### Bug Fixes
+
+* **deps:** Bump astral-sh/setup-uv in / ([#92](https://github.com/atdr/github-boilerplate/issues/92)) ([623292e](https://github.com/atdr/github-boilerplate/commit/623292ec3963bbf13888b23b0e93e01391456bb7))
+* **deps:** Bump pyyaml from 6.0.4 to 6.0.5 in /scripts ([#106](https://github.com/atdr/github-boilerplate/issues/106)) ([c49713f](https://github.com/atdr/github-boilerplate/commit/c49713f6bf5fe3e26890d9cbfd36110c567a1d85))
+* **template:** build Python distributions with uv ([#109](https://github.com/atdr/github-boilerplate/issues/109)) ([0df6310](https://github.com/atdr/github-boilerplate/commit/0df63109261c00136ea68a1b98cb5dc6ae6b1a49))
+* **template:** explain three choices in the Python release workflow ([#108](https://github.com/atdr/github-boilerplate/issues/108)) ([28226fc](https://github.com/atdr/github-boilerplate/commit/28226fcb924410d803e4295cc7314edca7269e1d))
+* **template:** give npm publish a ./ path to the tarball ([#103](https://github.com/atdr/github-boilerplate/issues/103)) ([b074da1](https://github.com/atdr/github-boilerplate/commit/b074da11a581691428b858bfa665c45ec8f2bd91))
+* **template:** run auto-merge on pull_request_target again ([#102](https://github.com/atdr/github-boilerplate/issues/102)) ([a80d52a](https://github.com/atdr/github-boilerplate/commit/a80d52abb68e412621ee079922e36403cba69058))
+* **template:** run auto-merge on pull_request, not pull_request_target ([#93](https://github.com/atdr/github-boilerplate/issues/93)) ([0a93eb1](https://github.com/atdr/github-boilerplate/commit/0a93eb1df882d8adc5ca150d153da873954aa527))
+
 ## [1.4.0](https://github.com/atdr/github-boilerplate/compare/v1.3.0...v1.4.0) (2026-11-29)
 
 
