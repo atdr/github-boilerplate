@@ -105,8 +105,10 @@ writable `contents` token.
 ### Gates
 
 Each caller workflow ends in one gate job (`ci gate`, `checks gate`,
-`pull-request gate`) that `needs:` every other job and fails if any failed or
-was cancelled. Branch protection requires the gates and nothing else.
+`pull-request gate`) that `needs:` every other job and fails unless each one
+succeeded or was skipped. Branch protection requires the gates and nothing else.
+The gate lists the results it accepts, not the ones it rejects: GitHub reports a
+job that never got a runner as `abandoned`, which its docs do not list.
 
 A gate runs `if: ${{ !cancelled() }}`, not `always()`. A run superseded by a
 newer one is cancelled, and with `always()` its gate would still report a
