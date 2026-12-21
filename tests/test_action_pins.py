@@ -13,7 +13,10 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 SHA_PIN = re.compile(r"[^@]+@[0-9a-f]{40}")
 WORKFLOWS = sorted(
-    [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / "template").glob("*/.github/workflows/*.yml")]
+    path
+    for extension in ("yml", "yaml")
+    for pattern in (f".github/workflows/*.{extension}", f"template/*/.github/workflows/*.{extension}")
+    for path in ROOT.glob(pattern)
 )
 
 
@@ -35,21 +38,23 @@ def third_party(job: dict) -> list[str]:
 
 
 def privileged_jobs(workflow: dict) -> set[str]:
-    """Jobs whose token can write, plus every job a privileged job downloads
+    """Jobs whose token can write, plus every job a privileged job can download
     an artifact from: what a build job uploads is what the publish job sends.
-    An artifact can come from any job in `needs`, so all of them count."""
+    An artifact can come from any job that finished earlier in the run, so
+    everything upstream counts, through jobs that download nothing too."""
     jobs = workflow["jobs"]
     found = {name for name, job in jobs.items() if is_privileged(workflow, job)}
-    pending = list(found)
+    pending = [
+        name for name in found if any(ref.startswith("actions/download-artifact@") for ref in third_party(jobs[name]))
+    ]
+    upstream: set[str] = set()
     while pending:
-        job = jobs[pending.pop()]
-        if any(ref.startswith("actions/download-artifact@") for ref in third_party(job)):
-            needs = job.get("needs", [])
-            for upstream in [needs] if isinstance(needs, str) else needs:
-                if upstream not in found:
-                    found.add(upstream)
-                    pending.append(upstream)
-    return found
+        needs = jobs[pending.pop()].get("needs", [])
+        for name in [needs] if isinstance(needs, str) else needs:
+            if name not in upstream:
+                upstream.add(name)
+                pending.append(name)
+    return found | upstream
 
 
 def pin_problems(text: str) -> list[str]:
@@ -156,6 +161,13 @@ jobs:
 @pytest.mark.parametrize("needs", ["build", "[build]"])
 def test_guard_counts_a_job_that_feeds_a_privileged_one(needs):
     assert pin_problems(BUILD_AND_PUBLISH.format(needs=needs)) == ["build: o/build@v1 is not pinned by SHA"]
+
+
+def test_guard_reaches_a_feeding_job_through_one_that_downloads_nothing():
+    text = BUILD_AND_PUBLISH.format(needs="check").replace(
+        "  unrelated:\n", "  check:\n    needs: build\n    permissions: {}\n    steps: []\n  unrelated:\n"
+    )
+    assert pin_problems(text) == ["build: o/build@v1 is not pinned by SHA"]
 
 
 def test_guard_ignores_a_needed_job_when_nothing_is_downloaded():
