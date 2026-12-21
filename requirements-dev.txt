@@ -4,3 +4,6 @@
 pytest==9.2.0
 # The actionlint binary, packaged for pip so no Go toolchain or Docker is needed.
 actionlint-py==1.7.12.25
+# Lints workflows for security mistakes (expression injection, excessive
+# permissions, unpinned actions); configured by zizmor.yml.
+zizmor==1.33.1

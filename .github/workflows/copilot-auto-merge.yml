@@ -40,7 +40,7 @@ on:
   # workflow: GitHub holds every run Copilot starts for manual approval, so
   # one it triggers never runs. A review that finishes after CI is caught by
   # the sweep's wait for reviews still running, or else by the schedule.
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] nothing from the run or its PR is checked out or run
     workflows: [ci, checks, pull-request]
     types: [completed]
   # A backstop for what no run announces, such as a review thread resolved
