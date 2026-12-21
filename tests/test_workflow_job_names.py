@@ -232,6 +232,11 @@ def test_other_names_by_expression_are_still_flagged(value):
     assert job_names(f"jobs:\n  gate:\n    name: {value}\n") == ["?gate: name: uses an expression"]
 
 
+def test_the_name_by_event_with_an_escape_is_flagged():
+    escaped = BY_EVENT.replace("&& 'ci gate'", "&& 'ci\\u0020gate'")
+    assert job_names(f'jobs:\n  gate:\n    name: "{escaped}"\n') == ["?gate: name: has an escape"]
+
+
 def test_jobs_in_flow_style_are_flagged():
     assert job_names("jobs: {gate: {name: ci gate}}\n") == ["?jobs: not a block mapping"]
 

@@ -137,16 +137,16 @@ depth == prop_indent {
 		# Indicators count only before any quote: "! lint" is a plain name.
 		if (value == "" || raw ~ /^[|>&*!]/)
 			bad = "name: is not a one line value"
+		# YAML decodes the escape, so the check name is not this text.
+		else if (raw ~ /^"/ && value ~ /\\/)
+			bad = "name: has an escape"
 		else if (pull_request_name(value) != "") {
 			name = pull_request_name(value)
 			after_name = 1
 		}
-		# GitHub evaluates the expression, so the check name is not this text.
+		# GitHub evaluates the expression, so the check name is not this text either.
 		else if (value ~ /\$\{\{/)
 			bad = "name: uses an expression"
-		# YAML decodes the escape, so the check name is not this text either.
-		else if (raw ~ /^"/ && value ~ /\\/)
-			bad = "name: has an escape"
 		else {
 			# A single quoted '' is one quote.
 			if (raw ~ /^'/)
