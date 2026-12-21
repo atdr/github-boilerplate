@@ -14,6 +14,9 @@
 # wrong guess either requires a check that never reports (every merge blocked)
 # or drops one that does (auto-merge merging without it).
 #
+# The one expression it reads is the name by event in STANDARDS.md (Gates),
+# which prints the pull request run's name, the one a ruleset can require.
+#
 # Not a YAML parser, so configure.sh needs nothing beyond awk. POSIX awk only:
 # macOS ships BWK awk, which has no gensub.
 
@@ -28,6 +31,16 @@ function unquote(value) {
 function indent(line) {
 	match(line, /^[ \t]*/)
 	return RLENGTH
+}
+
+# X from `${{ github.event_name == 'pull_request' && 'X' || 'Y' }}`, exactly as
+# STANDARDS.md writes it, else empty. Brackets, since awks differ on \{.
+function pull_request_name(value) {
+	if (value !~ /^[$][{][{] github[.]event_name == 'pull_request' && '[^']+' [|][|] '[^']+' [}][}]$/)
+		return ""
+	sub(/^[^&]*&& '/, "", value)
+	sub(/'.*$/, "", value)
+	return value
 }
 
 # The key `k`, bare or quoted, then optional space and the colon.
@@ -124,6 +137,10 @@ depth == prop_indent {
 		# Indicators count only before any quote: "! lint" is a plain name.
 		if (value == "" || raw ~ /^[|>&*!]/)
 			bad = "name: is not a one line value"
+		else if (pull_request_name(value) != "") {
+			name = pull_request_name(value)
+			after_name = 1
+		}
 		# GitHub evaluates the expression, so the check name is not this text.
 		else if (value ~ /\$\{\{/)
 			bad = "name: uses an expression"

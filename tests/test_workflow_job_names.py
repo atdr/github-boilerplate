@@ -209,6 +209,29 @@ def test_unreadable_jobs_are_flagged_not_guessed(job, reason):
     assert names == [f"?gate: {reason}"]
 
 
+BY_EVENT = "${{ github.event_name == 'pull_request' && 'ci gate' || 'ci gate (not the pull request run)' }}"
+
+
+def test_the_name_by_event_in_the_standard_reports_the_pull_request_name():
+    assert f"name: {BY_EVENT}\n" in (ROOT / "STANDARDS.md").read_text()
+    assert job_names(f"jobs:\n  gate:\n    name: {BY_EVENT}\n") == ["ci gate"]
+    assert job_names(f'jobs:\n  gate:\n    name: "{BY_EVENT}"  # by event\n') == ["ci gate"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # Reports `ci gate` on every other event, so nothing on a pull request.
+        BY_EVENT.replace("==", "!="),
+        BY_EVENT.replace("'pull_request'", "'push'"),
+        BY_EVENT.replace(" }}", " }} x"),
+        BY_EVENT.replace("'ci gate' ||", "'' ||"),
+    ],
+)
+def test_other_names_by_expression_are_still_flagged(value):
+    assert job_names(f"jobs:\n  gate:\n    name: {value}\n") == ["?gate: name: uses an expression"]
+
+
 def test_jobs_in_flow_style_are_flagged():
     assert job_names("jobs: {gate: {name: ci gate}}\n") == ["?jobs: not a block mapping"]
 
