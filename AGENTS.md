@@ -14,6 +14,7 @@ pip install -r requirements-dev.txt -r scripts/requirements-conventions.txt \
 pytest -q                                   # guards, incl. applying each overlay
 python scripts/check-conventions.py .       # this repo against its own rules
 actionlint .github/workflows/*.yml template/*/.github/workflows/*.yml
+zizmor --offline --config zizmor.yml .github/workflows/*.yml template/*/.github/workflows/*.yml
 shellcheck scripts/*.sh && shellcheck --shell=sh template/node/.husky/*
 npx markdownlint-cli2 && mdformat --check .
 

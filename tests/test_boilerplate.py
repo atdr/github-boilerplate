@@ -471,6 +471,25 @@ def test_every_gate_is_the_same_gate():
         assert body == first, path
 
 
+@pytest.mark.parametrize(
+    "results, passes",
+    [
+        ("success", True),
+        ("success skipped", True),
+        ("success failure", False),
+        ("cancelled success", False),
+        # Not in GitHub's docs: a job that never got a runner.
+        ("success abandoned success", False),
+    ],
+)
+def test_the_gate_passes_only_on_success_and_skipped(results, passes):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    # GitHub's own shell for a run: step with no shell: set.
+    command = ["bash", "-e", "-c", jobs["gate"]["steps"][0]["run"]]
+    done = subprocess.run(command, env={**os.environ, "RESULTS": results}, capture_output=True)
+    assert (done.returncode == 0) is passes
+
+
 def test_settings_allow_squash_merges_only():
     repository = json.loads((ROOT / "settings/repository.json").read_text())
     assert repository["allow_squash_merge"] is True
