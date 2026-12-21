@@ -84,8 +84,11 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
 
 - PyYAML parses a workflow's bare `on:` key as boolean `True`. Read it as
   `workflow.get("on", workflow.get(True))`.
-- A gate's required check name is its job `name:`, and must be unique across all
-  workflows in a repo, hence `ci gate`, `checks gate`, `pull-request gate`.
+- A gate's required check name is its job `name:`, and must be unique on each
+  commit, so across all workflows in a repo (`ci gate`, `checks gate`,
+  `pull-request gate`) and across events (STANDARDS.md, Gates).
+- A gate keeps `if: ${{ !cancelled() }}`, never `always()`: a cancelled run's
+  gate then reports `cancelled`, which blocks the merge (STANDARDS.md, Gates).
 - `.mdformat.toml`'s `exclude` needs Python 3.13 or later.
 - `apply.sh` still falls back to pinning callers to `@main`, with a warning,
   when the manifest says `0.0.0`. That only happens in a fork or fresh copy

@@ -108,14 +108,57 @@ Each caller workflow ends in one gate job (`ci gate`, `checks gate`,
 `pull-request gate`) that `needs:` every other job and fails if any failed or
 was cancelled. Branch protection requires the gates and nothing else.
 
-A gate runs `if: ${{ !cancelled() }}`, not `always()`. A run superseded by a
-newer one is cancelled, and with `always()` its gate would still report a
-failure on the same commit the newer run is checking.
-
 **Why:** the Node matrix follows LTS, so its job names change when a line enters
 or leaves LTS. Requiring those names would break the ruleset each time, and
 requiring jobs inside another repository's reusable workflow ties the ruleset to
 names it does not control.
+
+**A cancelled run blocks the merge.** A gate runs `if: ${{ !cancelled() }}`, not
+`always()`. When a run is cancelled before its gate starts, GitHub reports the
+gate itself as `cancelled`, not `skipped`. That matters because a skipped
+required check passes and a cancelled one does not. GitHub does not document
+which of the two it reports, so this rests on past runs: of 147 cancelled runs
+across atdr's repositories, 125 gates were `cancelled`, one was `failure`, none
+was `skipped`, and the other 21 runs had no gate job.
+
+`always()` would be weaker. Its gate still runs after a cancel, and there a
+step's `cancelled()` is false, so it has only the other jobs' results to go on.
+A cancel that lands between two dependent jobs can leave just `success` and
+`skipped` there, which passes. It would also report a superseded run as a
+failure rather than as cancelled.
+
+**A gate's name is unique per commit**, not only across the repo's workflows. A
+workflow that runs on both `push` and `pull_request` reports twice on one
+commit, and if its push run defers to the pull request run, that push gate goes
+green within seconds under the required name, having tested nothing. An `if:` on
+the event does not help, since a skipped required check passes. Name the job by
+event instead:
+
+```yaml
+name: ${{ github.event_name == 'pull_request' && 'ci gate' || 'ci gate (not the pull request run)' }}
+```
+
+`configure.sh` reads that form, on one line and exactly as written apart from
+the two names, and requires the first name. It stops at any other expression in
+a job's name when it cannot find the gate, rather than guess what the check is
+called. The template's workflows run on `push` for `main` only, so they keep the
+plain name.
+
+**Leaving a job out of `needs:`** is for a job that only reports, such as
+coverage or a sticky PR comment, and must never block a merge. Record each one
+in a comment directly above the gate's `needs:`, one line per job, with its job
+id and the reason:
+
+```yaml
+# gate-exempt: coverage: reports only, codecov.yml keeps it informational
+needs: [plan, test]
+```
+
+A job that skips by change scope is not a reason: list it, since the gate
+accepts `skipped`. What the gate must still guarantee is that it fails when the
+job deciding what runs did not succeed, because every job after it then reports
+`skipped`. So the deciding job is always listed and never has an `if:` that can
+skip it, and no job that a listed job `needs:` is ever exempt.
 
 ### Required checks must actually run
 
