@@ -303,6 +303,14 @@ read `vars` but not `secrets`.
   end in `startup_failure`. `configure.sh --apply` creates it in every public
   repo, so running it before the merge covers that.
 
+- **A fork needs version updates switched on by hand.** Dependabot runs no
+  version updates in a fork until someone clicks Enable Dependabot under
+  Insights, Dependency graph, Dependabot. No API turns it on or reports it, so
+  `configure.sh --diff` cannot catch it, and a valid `dependabot.yml` sits
+  unused: atdr.uk kept its v1.1.0 pins through three releases this way. When
+  setting up a fork, enable it, then click Check for updates to confirm a job
+  runs.
+
 - **Never group security updates** [dependabot-security-group]. In philipsair a
   security group filtered a high advisory out of its own job and still reported
   success, so the alert sat open with nothing to show for it.
