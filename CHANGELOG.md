@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.6.0](https://github.com/atdr/github-boilerplate/compare/v1.5.0...v1.6.0) (2026-12-21)
+
+
+### Features
+
+* **configure:** read a gate named by event, and document the gate's cancel, name and exempt rules ([#117](https://github.com/atdr/github-boilerplate/issues/117)) ([92f2f76](https://github.com/atdr/github-boilerplate/commit/92f2f767e2b90f126940c60e0413956c2df64c1f))
+* **template:** pin actions by commit SHA in jobs that can write, publish or feed a publish ([#115](https://github.com/atdr/github-boilerplate/issues/115)) ([506f37f](https://github.com/atdr/github-boilerplate/commit/506f37f01e919d79cb2fd1c9cde392b5e3e246b7))
+
+
+### Bug Fixes
+
+* **gate:** fail on any result other than success or skipped ([#118](https://github.com/atdr/github-boilerplate/issues/118)) ([f5ff76e](https://github.com/atdr/github-boilerplate/commit/f5ff76ec010bab631e8367ab22105109f595fc5b))
+
 ## [1.5.0](https://github.com/atdr/github-boilerplate/compare/v1.4.0...v1.5.0) (2026-12-21)
 
 
