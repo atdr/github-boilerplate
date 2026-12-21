@@ -31,11 +31,12 @@ name: copilot-auto-merge
 
 on:
   # The sweep reads every open PR from the API and ignores the triggering run,
-  # so whichever finishes last sees the PR ready. Copilot's review usually
-  # finishes after CI; "Copilot" is the name GitHub lists for its dynamic
-  # workflow.
+  # so whichever finishes last sees the PR ready. Not Copilot's own review
+  # workflow: GitHub holds every run Copilot starts for manual approval, so
+  # one it triggers never runs, and a review that finishes after CI waits for
+  # the next sweep.
   workflow_run:
-    workflows: [ci, checks, pull-request, Copilot]
+    workflows: [ci, checks, pull-request]
     types: [completed]
   # A backstop for what no run announces, such as a review thread resolved
   # after the last run finished. Best effort, so it can lag well past the hour.
@@ -137,6 +138,25 @@ jobs:
               tip=$(gh api "repos/$REPO/commits/$default_branch" --jq .sha || true)
               if [ -z "$merged" ] || [ "$merged" != "$tip" ]; then
                 echo "::warning::#$number: $default_branch moved past its merge commit ${merged:-(unknown)} before its ci and checks runs started, so they may test ${tip:-a later commit} instead"
+                failed=1
+              fi
+              # GitHub deletes a head branch on merge only when a person
+              # merges, never for a merge made with GITHUB_TOKEN, so the sweep
+              # does it. Last, and apart from the merge, so a failed delete
+              # never skips the dispatches. Kept while an open PR targets the
+              # branch, as a stacked one does, which deleting it would close.
+              # A branch name may hold `&`, `#` or `?`, so it is encoded: as a
+              # -f field in the query, and by jq in the path, keeping slashes.
+              # Unencoded, `feat/x#1` would delete `feat/x`.
+              ref_path=$(jq -rn --arg b "$head_ref" '$b | @uri | gsub("%2F"; "/")')
+              if ! stacked=$(gh api -X GET "repos/$REPO/pulls" -f state=open \
+                -f base="$head_ref" -f per_page=1 --jq length); then
+                echo "::warning::#$number: merged, but could not tell whether a PR targets $head_ref, so kept it"
+                failed=1
+              elif [ "$stacked" != 0 ]; then
+                echo "::notice::#$number: kept $head_ref, which an open PR targets"
+              elif ! gh api -X DELETE "repos/$REPO/git/refs/heads/$ref_path" --silent; then
+                echo "::warning::#$number: merged, but could not delete $head_ref"
                 failed=1
               fi
             else
