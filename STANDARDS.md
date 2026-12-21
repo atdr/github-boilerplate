@@ -266,10 +266,10 @@ read `vars` but not `secrets`.
   - **One action, one form of pin per repo, once any job pins it by SHA.**
     Dependabot merges every use in a directory into one dependency at the lowest
     version, and `v7` counts as `7`, so beside a major tag the SHA gets no minor
-    or patch PR. The Node template's `build` jobs pin `actions/setup-node` by
-    SHA for that reason alone.
-  - **The build job is the accepted gap.** It stays on major tags because its
-    token only reads, but it makes the package the publish job sends.
+    or patch PR.
+  - **A job that feeds one counts too.** A `build` job's token only reads, but
+    the publish job downloads its artifact and sends it, so it pins by SHA as
+    well.
   - **atdr's own workflows are exempt**: reusable workflows here keep their
     exact tags, and `atdr/latex-build` its major tag. There is no third party to
     guard against, and latex-build pins what it runs by SHA itself.
