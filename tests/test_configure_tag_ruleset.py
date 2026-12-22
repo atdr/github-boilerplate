@@ -1,122 +1,18 @@
 """configure.sh creates, updates and checks the release tag ruleset.
 
-Run against a fake gh that keeps the repo's rulesets in a JSON file, so an
---apply is visible to the --diff that follows it.
+Run against the fake gh in fake_gh.py, so an --apply is visible to the --diff
+that follows it. The repo has no workflows, its other settings in step.
 """
 
 from __future__ import annotations
 
+import copy
 import json
-import os
-import shutil
-import subprocess
-import sys
-from pathlib import Path
 
 import pytest
+from fake_gh import SETTINGS, FakeRepo
 
-ROOT = Path(__file__).resolve().parent.parent
-SETTINGS = ROOT / "settings"
 TAGS = json.loads((SETTINGS / "ruleset-tags.json").read_text())
-
-# A repo with no workflows, no .github/admin-bypass and no classic protection,
-# whose merge and Actions settings match settings/. Its visibility and
-# rulesets live in $FAKE/state.json; every call is logged.
-FAKE_GH = r"""#!{python}
-import json, os, subprocess, sys
-
-fake = os.environ["FAKE"]
-args = sys.argv[2:]
-with open(os.path.join(fake, "calls"), "a") as log:
-    log.write(" ".join(sys.argv[1:]) + "\n")
-method, jq, endpoint, body_from = "GET", None, None, None
-i = 0
-while i < len(args):
-    a = args[i]
-    if a == "-X":
-        method = args[i + 1]; i += 1
-    elif a == "--jq":
-        jq = args[i + 1]; i += 1
-    elif a in ("--input", "-f", "-F"):
-        if a == "--input":
-            body_from = args[i + 1]
-        i += 1
-    elif not a.startswith("-") and endpoint is None:
-        endpoint = a
-    i += 1
-state_path = os.path.join(fake, "state.json")
-state = json.load(open(state_path))
-rulesets = state["rulesets"]
-base = "repos/example/repo"
-
-def not_found():
-    print('{{"message":"Not Found","status":"404"}}')
-    sys.stderr.write("gh: Not Found (HTTP 404)\n")
-    sys.exit(1)
-
-def body():
-    return json.load(sys.stdin if body_from == "-" else open(body_from))
-
-def save():
-    json.dump(state, open(state_path, "w"))
-
-def out(value):
-    text = json.dumps(value)
-    if jq is not None:
-        text = subprocess.run(["jq", "-r", jq], input=text, text=True,
-                              capture_output=True, check=True).stdout
-        sys.stdout.write(text)
-    else:
-        print(text)
-
-rest = endpoint[len(base):] if endpoint.startswith(base) else None
-rest, _, query = (rest or "").partition("?")
-rest = rest if endpoint.startswith(base) else None
-parts = rest.strip("/").split("/") if rest else []
-if method == "GET" and rest == "":
-    repo = json.load(open({repository!r}))
-    repo.update(visibility=state["visibility"], default_branch="main", allow_auto_merge=False)
-    out(repo)
-elif method == "GET" and rest == "/actions/permissions/workflow":
-    out(json.load(open({workflow!r})))
-elif parts[:1] == ["rulesets"]:
-    if os.path.exists(os.path.join(fake, "rulesets-fail")):
-        sys.stderr.write("gh: Server Error (HTTP 500)\n")
-        sys.exit(1)
-    if len(parts) == 1 and method == "GET":
-        # GitHub lists inherited organization rulesets too, unless asked not to.
-        parents = [] if query == "includes_parents=false" else state.get("parents", [])
-        out([{{"id": r["id"], "name": r["name"]}} for r in rulesets + parents])
-    elif len(parts) == 1 and method == "POST":
-        new = body()
-        new["id"] = max([r["id"] for r in rulesets] + [0]) + 1
-        rulesets.append(new)
-        save()
-    elif len(parts) == 2:
-        match = [r for r in rulesets if str(r["id"]) == parts[1]]
-        if not match:
-            not_found()
-        if method == "GET":
-            out(match[0])
-        elif method == "PUT":
-            match[0].clear()
-            match[0].update(body(), id=int(parts[1]))
-            save()
-        else:
-            sys.exit(99)
-    else:
-        sys.exit(99)
-elif rest == "/actions/policies" and method == "GET":
-    # The auto-merge policy is already there and matches, so it stays out of
-    # what these tests check.
-    out({{"total_count": 1, "policies": [{{"id": 1, "name": json.load(open({policy!r}))["name"]}}]}})
-elif rest == "/actions/policies/1" and method == "GET":
-    out(dict(json.load(open({policy!r})), id=1))
-elif rest == "/actions/policies/1" and method == "PUT":
-    pass
-elif method == "GET":
-    not_found()
-"""
 
 
 def live(**changes) -> dict:
@@ -128,43 +24,25 @@ def live(**changes) -> dict:
 
 @pytest.fixture
 def fake(tmp_path):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(
-        FAKE_GH.format(
-            python=sys.executable,
-            repository=str(SETTINGS / "repository.json"),
-            policy=str(SETTINGS / "actions-policy-auto-merge.json"),
-            workflow=str(SETTINGS / "actions-workflow.json"),
-        )
-    )
-    gh.chmod(0o755)
-    (tmp_path / "calls").touch()
-    return tmp_path
+    return FakeRepo(tmp_path)
 
 
 def configure(
-    fake: Path, rulesets: list | None, *args: str, visibility: str = "public", parents: list = ()
+    fake: FakeRepo,
+    rulesets: list | None,
+    *args: str,
+    visibility: str = "public",
+    parents: list = (),
 ):
     if rulesets is not None:
-        state = {"visibility": visibility, "rulesets": rulesets, "parents": list(parents)}
-        (fake / "state.json").write_text(json.dumps(state))
-    (fake / "calls").write_text("")
-    jq_dir = os.path.dirname(shutil.which("jq") or "/usr/bin/jq")
-    result = subprocess.run(
-        ["/bin/bash", str(ROOT / "scripts/configure.sh"), "example/repo", *args],
-        env={"PATH": f"{fake / 'bin'}:{jq_dir}:/usr/bin:/bin", "FAKE": str(fake)},
-        capture_output=True,
-        text=True,
-        stdin=subprocess.DEVNULL,
-    )
-    return result, (fake / "calls").read_text().splitlines()
+        fake.state["repository"]["visibility"] = visibility
+        fake.state["rulesets"] = copy.deepcopy(rulesets)
+        fake.state["parent_rulesets"] = list(parents)
+    return fake.configure(*args), fake.calls
 
 
-def tag_rulesets(fake: Path) -> list[dict]:
-    state = json.loads((fake / "state.json").read_text())
-    return [r for r in state["rulesets"] if r["name"] == "release tags"]
+def tag_rulesets(fake: FakeRepo) -> list[dict]:
+    return [r for r in fake.state["rulesets"] if r["name"] == "release tags"]
 
 
 def test_tracked_ruleset_guards_only_release_tags():
@@ -273,21 +151,14 @@ def test_dry_run_says_what_it_would_run_and_changes_nothing(fake):
 
 
 def test_a_failed_read_is_not_a_missing_ruleset(fake):
-    (fake / "rulesets-fail").touch()
+    fake.fail("*", "rulesets*")
     result, _ = configure(fake, [], "--diff")
     assert result.returncode != 0
     assert "missing" not in result.stdout
 
 
 def test_admin_bypass_does_not_reach_the_tag_ruleset(fake):
-    # The fake has no .github/admin-bypass, so stand one in by answering it.
-    script = (fake / "bin/gh").read_text()
-    (fake / "bin/gh").write_text(
-        script.replace(
-            'elif method == "GET":\n    not_found()',
-            'elif rest == "/contents/.github/admin-bypass":\n    out({})\nelif method == "GET":\n    not_found()',
-        )
-    )
+    fake.state["files"][".github/admin-bypass"] = ""
     result, _ = configure(fake, [], "--apply")
     assert result.returncode == 0, result.stderr
     assert "admins may bypass the ruleset" in result.stdout
