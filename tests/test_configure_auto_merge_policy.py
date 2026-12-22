@@ -210,7 +210,20 @@ def test_diff_reports_a_missing_policy_and_apply_creates_it(fake):
 
 def test_diff_is_clean_when_the_policy_matches(fake):
     # GitHub may list arrays in another order; that is not drift.
-    result, _ = configure(fake, [live(conditions={"workflow_path": {"exclude": [], "include": POLICY["conditions"]["workflow_path"]["include"]}})], "--diff")
+    result, _ = configure(
+        fake,
+        [
+            live(
+                conditions={
+                    "workflow_path": {
+                        "exclude": [],
+                        "include": POLICY["conditions"]["workflow_path"]["include"],
+                    }
+                }
+            )
+        ],
+        "--diff",
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "matches settings/" in result.stdout
 
@@ -220,11 +233,22 @@ def test_diff_is_clean_when_the_policy_matches(fake):
     [
         ({"enforcement": "evaluate"}, 'enforcement: "evaluate" -> "active"'),
         (
-            {"conditions": {"workflow_path": {"include": [".github/workflows/*.yml"], "exclude": []}}},
+            {
+                "conditions": {
+                    "workflow_path": {"include": [".github/workflows/*.yml"], "exclude": []}
+                }
+            },
             'include: [".github/workflows/*.yml"] -> [".github/workflows/auto-merge.yml"]',
         ),
         (
-            {"rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request"]}}]},
+            {
+                "rules": [
+                    {
+                        "type": "restrict_action_events",
+                        "parameters": {"allowed_events": ["pull_request"]},
+                    }
+                ]
+            },
             "rules: ",
         ),
     ],
@@ -253,7 +277,10 @@ def test_apply_never_adds_a_second_policy(fake):
 def test_dry_run_says_what_it_would_send_and_changes_nothing(fake):
     result, calls = configure(fake, [])
     assert result.returncode == 0, result.stderr
-    assert "would run: gh api -X POST repos/example/repo/actions/policies --silent --input " in result.stdout
+    assert (
+        "would run: gh api -X POST repos/example/repo/actions/policies --silent --input "
+        in result.stdout
+    )
     assert not any(c.startswith("api -X") for c in calls)
 
 
@@ -266,7 +293,9 @@ def test_no_policy_in_a_private_repo(fake):
 
 
 @pytest.mark.parametrize(
-    "auto_merge", [ON_PULL_REQUEST, ON_BOTH, ON_DISPATCH], ids=["pull_request", "both", "workflow_dispatch"]
+    "auto_merge",
+    [ON_PULL_REQUEST, ON_BOTH, ON_DISPATCH],
+    ids=["pull_request", "both", "workflow_dispatch"],
 )
 def test_no_policy_where_auto_merge_runs_on_pull_request(fake, auto_merge):
     # A policy allowing only pull_request_target would stop this workflow.
@@ -277,7 +306,9 @@ def test_no_policy_where_auto_merge_runs_on_pull_request(fake, auto_merge):
 
 
 @pytest.mark.parametrize(
-    "auto_merge", [ON_PULL_REQUEST, ON_BOTH, ON_DISPATCH], ids=["pull_request", "both", "workflow_dispatch"]
+    "auto_merge",
+    [ON_PULL_REQUEST, ON_BOTH, ON_DISPATCH],
+    ids=["pull_request", "both", "workflow_dispatch"],
 )
 def test_apply_removes_a_policy_that_blocks_auto_merge(fake, auto_merge):
     # Sent before auto-merge.yml existed, then the repo added a pull_request one.
@@ -307,4 +338,7 @@ def test_public_repo_without_auto_merge_still_gets_the_policy(fake):
     assert f"actions policy {POLICY['name']}: missing" in result.stdout
     result, calls = configure(fake, None, "--apply")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert any(c.startswith("api -X POST repos/example/repo/actions/policies") for c in policy_writes(calls))
+    assert any(
+        c.startswith("api -X POST repos/example/repo/actions/policies")
+        for c in policy_writes(calls)
+    )

@@ -34,7 +34,9 @@ def test_real_workflows_are_readable(path):
 
 
 def test_template_auto_merge_runs_on_pull_request_target_only():
-    assert triggers((ROOT / "template/core/.github/workflows/auto-merge.yml").read_text()) == ["pull_request_target"]
+    assert triggers((ROOT / "template/core/.github/workflows/auto-merge.yml").read_text()) == [
+        "pull_request_target"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -43,9 +45,15 @@ def test_template_auto_merge_runs_on_pull_request_target_only():
         ("on: push\n", ["push"]),
         ("'on': \"push\"  # trailing\n", ["push"]),
         ('on: [push, "pull_request"]\n', ["push", "pull_request"]),
-        ("on:\n  - pull_request\n  - pull_request_target\n", ["pull_request", "pull_request_target"]),
+        (
+            "on:\n  - pull_request\n  - pull_request_target\n",
+            ["pull_request", "pull_request_target"],
+        ),
         # YAML allows a block list without indenting its items.
-        ("on:\n- pull_request\n- pull_request_target\njobs: {}\n", ["pull_request", "pull_request_target"]),
+        (
+            "on:\n- pull_request\n- pull_request_target\njobs: {}\n",
+            ["pull_request", "pull_request_target"],
+        ),
         (
             "on:\n  pull_request:\n    types: [opened]\n  pull_request_target: {}\n",
             ["pull_request", "pull_request_target"],

@@ -193,7 +193,10 @@ def test_diff_is_clean_when_each_environment_is_right(fake):
         ("npm-release", {"policy": None, "branches": []}, "npm-release: any branch -> branch:main"),
         (
             "npm-release",
-            {"policy": {"protected_branches": True, "custom_branch_policies": False}, "branches": []},
+            {
+                "policy": {"protected_branches": True, "custom_branch_policies": False},
+                "branches": [],
+            },
             "npm-release: protected branches -> branch:main",
         ),
         ("npm-release", None, "npm-release: missing -> branch:main"),
@@ -237,7 +240,10 @@ def test_apply_removes_each_extra_policy_then_diff_is_clean(fake):
     )
     result, calls = configure(fake, environments, "--apply")
     assert result.returncode == 0, result.stderr
-    assert "npm-release: removes branch policy branch:feature/* (only main may publish)" in result.stdout
+    assert (
+        "npm-release: removes branch policy branch:feature/* (only main may publish)"
+        in result.stdout
+    )
     assert "npm-release: removes branch policy tag:v* (only main may publish)" in result.stdout
     deletes = [c for c in calls if c.startswith("api -X DELETE")]
     assert deletes == [
@@ -263,7 +269,10 @@ def test_dry_run_says_what_it_would_remove_and_changes_nothing(fake):
     environments["npm-release"] = main_only({"id": 7, "name": "feature/*", "type": "branch"})
     result, calls = configure(fake, environments)
     assert result.returncode == 0, result.stderr
-    assert "npm-release: would remove branch policy branch:feature/* (only main may publish)" in result.stdout
+    assert (
+        "npm-release: would remove branch policy branch:feature/* (only main may publish)"
+        in result.stdout
+    )
     assert (
         "would run: gh api -X DELETE repos/example/repo/environments/npm-release/"
         "deployment-branch-policies/7 --silent"
@@ -271,13 +280,18 @@ def test_dry_run_says_what_it_would_remove_and_changes_nothing(fake):
     assert not any(c.startswith("api -X") for c in calls)
     result, _ = configure(fake, {}, "--diff", keep=True)
     assert result.returncode == 1
-    assert "  environment npm-release: branch:feature/*, branch:main -> branch:main\n" in result.stdout
+    assert (
+        "  environment npm-release: branch:feature/*, branch:main -> branch:main\n" in result.stdout
+    )
 
 
 def test_apply_adds_main_before_removing_anything(fake):
     # A failed add leaves the old policy, so main can still publish.
     environments = dict(CLEAN)
-    environments["npm-release"] = {"policy": RESTRICTED, "branches": [{"id": 3, "name": "*", "type": "branch"}]}
+    environments["npm-release"] = {
+        "policy": RESTRICTED,
+        "branches": [{"id": 3, "name": "*", "type": "branch"}],
+    }
     (fake / "post-fails").touch()
     result, calls = configure(fake, environments, "--apply")
     assert result.returncode != 0
@@ -287,7 +301,9 @@ def test_apply_adds_main_before_removing_anything(fake):
     ) in calls
     assert not any(c.startswith("api -X DELETE") for c in calls)
     state = json.loads((fake / "state.json").read_text())
-    assert state["environments"]["npm-release"]["branches"] == [{"id": 3, "name": "*", "type": "branch"}]
+    assert state["environments"]["npm-release"]["branches"] == [
+        {"id": 3, "name": "*", "type": "branch"}
+    ]
 
 
 def test_apply_refuses_a_policy_with_no_type(fake):
@@ -305,7 +321,9 @@ def test_apply_refuses_a_policy_with_no_type(fake):
 
 def test_environment_names_ignore_case(fake):
     # GitHub treats NPM-RELEASE as npm-release.
-    (fake / "publish.yml").write_text(WORKFLOW.replace("environment: npm-release", "environment: NPM-Release"))
+    (fake / "publish.yml").write_text(
+        WORKFLOW.replace("environment: npm-release", "environment: NPM-Release")
+    )
     environments = dict(CLEAN)
     environments["npm-release"] = {"policy": None, "branches": []}
     result, _ = configure(fake, environments, "--diff")

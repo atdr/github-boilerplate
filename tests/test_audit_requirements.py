@@ -74,10 +74,14 @@ def test_drops_direct_url_requirements_with_a_notice(tmp_path):
     )
     result, written = run(tmp_path, text)
     # The URL lines go; their dependencies, separate lines of the export, stay.
-    assert written == {"runtime-1.txt": f"certifi==2026.10.23 \\\n{HASH_A}\nurllib3==2.8.0 \\\n{HASH_B}\n"}
+    assert written == {
+        "runtime-1.txt": f"certifi==2026.10.23 \\\n{HASH_A}\nurllib3==2.8.0 \\\n{HASH_B}\n"
+    }
     notices = result.stdout.splitlines()
     assert len(notices) == 2
-    assert notices[0].startswith("::notice title=Not audited::requests is a direct URL requirement of the runtime")
+    assert notices[0].startswith(
+        "::notice title=Not audited::requests is a direct URL requirement of the runtime"
+    )
     assert notices[1].startswith("::notice title=Not audited::my-pkg is a direct URL requirement")
     # The URL can carry a token, so the notice names the package only.
     assert "github.com" not in result.stdout
@@ -125,14 +129,18 @@ def test_keeps_one_version_once_across_markers_and_exports(tmp_path):
     first = export("certifi==2026.10.23 ; python_full_version < '3.13' \\", HASH_A)
     second = export("certifi==2026.10.23 \\", HASH_A, "pytest==9.2.0 \\", HASH_B)
     _, written = run(tmp_path, first, second)
-    assert written == {"runtime-1.txt": f"certifi==2026.10.23 \\\n{HASH_A}\npytest==9.2.0 \\\n{HASH_B}\n"}
+    assert written == {
+        "runtime-1.txt": f"certifi==2026.10.23 \\\n{HASH_A}\npytest==9.2.0 \\\n{HASH_B}\n"
+    }
 
 
 def test_writes_nothing_when_nothing_is_left_to_audit(tmp_path):
     # pip-audit refuses an empty requirements file.
     result, written = run(tmp_path, export())
     assert written == {} and result.stdout == ""
-    result, written = run(tmp_path, export("requests @ git+https://github.com/psf/requests@v2.32.5"))
+    result, written = run(
+        tmp_path, export("requests @ git+https://github.com/psf/requests@v2.32.5")
+    )
     assert written == {} and "::notice" in result.stdout
 
 
@@ -212,8 +220,16 @@ lint = ["ruff"]
         '[project]\nname = "ws-a"\n\n[project.optional-dependencies]\nhttp = ["urllib3"]\n'
         '\n[dependency-groups]\ndev = ["pytest"]\n',
     )
-    member(tmp_path, "packages/b", '[project]\nname = "ws-b"\n\n[dependency-groups]\ndocs = ["jinja2"]\n')
-    member(tmp_path, "packages/skip", '[project]\nname = "ws-skip"\n\n[dependency-groups]\nx = ["certifi"]\n')
+    member(
+        tmp_path,
+        "packages/b",
+        '[project]\nname = "ws-b"\n\n[dependency-groups]\ndocs = ["jinja2"]\n',
+    )
+    member(
+        tmp_path,
+        "packages/skip",
+        '[project]\nname = "ws-skip"\n\n[dependency-groups]\nx = ["certifi"]\n',
+    )
     # Matched by the glob, but uv leaves it out of the workspace and the lock.
     member(
         tmp_path,
@@ -290,7 +306,7 @@ def test_falls_back_to_tomli_where_there_is_no_tomllib(tmp_path):
         ),
         # Index options of a later command in the same input count too.
         (
-            'pip install -e . && pip install --extra-index-url=https://z.example/simple tool',
+            "pip install -e . && pip install --extra-index-url=https://z.example/simple tool",
             ["--extra-index-url=https://z.example/simple"],
         ),
         # Nothing is globbed, and a trailing option with no value is dropped.
