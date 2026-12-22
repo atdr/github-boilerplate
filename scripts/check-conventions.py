@@ -48,9 +48,13 @@ def load_yaml(path: Path):
         return yaml.safe_load(f)
 
 
-def triggers(workflow: dict) -> set[str]:
+def trigger_block(workflow: dict):
     # PyYAML follows YAML 1.1, where a bare `on` key parses as boolean True.
-    on = workflow.get("on", workflow.get(True))
+    return workflow.get("on", workflow.get(True))
+
+
+def triggers(workflow: dict) -> set[str]:
+    on = trigger_block(workflow)
     if isinstance(on, str):
         return {on}
     if isinstance(on, list):
@@ -58,6 +62,85 @@ def triggers(workflow: dict) -> set[str]:
     if isinstance(on, dict):
         return set(on)
     return set()
+
+
+# GitHub's filter patterns: ** matches anything, * anything but a slash, [ab]
+# one listed character, and ? and + repeat the character before them.
+FILTER_TOKEN = re.compile(r"(\*\*)|(\*)|(\[[A-Za-z0-9-]+\])|([?+])|([^\[\]\\!])")
+
+
+def filter_matches(pattern, name: str) -> bool | None:
+    """Whether a branch filter pattern matches a name, or None for a pattern
+    this cannot read, so that the caller can pick the cautious answer."""
+    if not isinstance(pattern, str) or not pattern:
+        return None
+    regex, i = "", 0
+    while i < len(pattern):
+        token = FILTER_TOKEN.match(pattern, i)
+        if not token:
+            return None
+        many, one, listed, repeat, literal = token.groups()
+        if many or one:
+            regex += ".*" if many else "[^/]*"
+        elif repeat:
+            # Only a single character can be repeated, and only once.
+            if i == 0 or pattern[i - 1] in "*?+":
+                return None
+            regex += repeat
+        else:
+            regex += listed or re.escape(literal)
+        i = token.end()
+    try:
+        matched = re.fullmatch(regex, name) is not None
+    except re.error:
+        return None
+    # GitHub documents **/ as also matching no folder at all, but for paths only.
+    if not matched and "**/" in pattern:
+        return None if filter_matches(pattern.replace("**/", ""), name) else False
+    return matched
+
+
+def push_reaches(push, branch: str) -> bool:
+    """Whether an `on: push` block can start a run on the branch. Anything
+    GitHub does not document, or would reject, counts as yes."""
+    if not isinstance(push, dict):
+        return True
+    if "branches" not in push and "branches-ignore" not in push:
+        # With only a tag filter, a push to a branch starts nothing.
+        return not any(push.get(key) for key in ("tags", "tags-ignore"))
+    if "branches" in push and "branches-ignore" in push:
+        return True
+    patterns = push.get("branches", push.get("branches-ignore"))
+    patterns = [patterns] if isinstance(patterns, str) else patterns
+    if not isinstance(patterns, list) or not patterns:
+        return True
+    negated = [isinstance(p, str) and p.startswith("!") for p in patterns]
+    if "branches-ignore" in push:
+        return any(negated) or not any(filter_matches(p, branch) for p in patterns)
+    if all(negated):
+        return True
+    # The last pattern to match decides.
+    reaches = False
+    for pattern, negative in zip(patterns, negated, strict=True):
+        if negative:
+            reaches = reaches and not filter_matches(pattern[1:], branch)
+        else:
+            reaches = reaches or filter_matches(pattern, branch) is not False
+    return reaches
+
+
+def runs_on_default_branch(workflow: dict) -> bool:
+    """Whether any trigger but a pull request can start a run on the default
+    branch. Only push takes a filter that rules it out: the branch filters of
+    workflow_run and merge_group choose other runs and queues, and every other
+    event may run there or act for it."""
+    others = triggers(workflow) - PR_ONLY_EVENTS
+    if others != {"push"}:
+        return bool(others)
+    on = trigger_block(workflow)
+    # conventions.yml passes the real name. Run by hand, the house rule holds.
+    branch = os.environ.get("DEFAULT_BRANCH") or "main"
+    return push_reaches(on["push"] if isinstance(on, dict) else None, branch)
 
 
 # What counts is a command the shell runs, not text it prints. A step is split
@@ -539,7 +622,7 @@ def check_workflows(root: Path, f: Findings) -> None:
         # Superseded runs may be cancelled on pull requests only. On main every
         # commit keeps its own result, and a release, publish or deploy
         # cancelled halfway can leave a tag with no package.
-        if not triggers(workflow) <= PR_ONLY_EVENTS:
+        if runs_on_default_branch(workflow):
             blocks = [("workflow", workflow.get("concurrency"))] + [
                 (f"job {job_id!r}", job.get("concurrency"))
                 for job_id, job in (workflow.get("jobs") or {}).items()

@@ -101,6 +101,15 @@ writable `contents` token.
   prerelease of a given version, a manual run), key the group by it. A publish
   cancelled halfway can leave a tag with no package.
 - **PR only workflows** (title checks) may cancel unconditionally.
+- **CI that never runs on the default branch** may do as it likes, so the check
+  leaves a workflow alone when its only trigger besides pull requests is a
+  `push` that cannot reach that branch: `branches` leaves it out,
+  `branches-ignore` covers it, or there is only a `tags` or `tags-ignore`
+  filter. Any other event counts as reaching it, and so does a filter the check
+  cannot read. The check does not judge a publish started by a tag push, so the
+  rule above for releases is yours to keep there. `conventions.yml` passes the
+  default branch's name in `DEFAULT_BRANCH`; run by hand, the check assumes
+  `main`.
 
 ### Gates
 

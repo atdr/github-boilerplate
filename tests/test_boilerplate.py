@@ -196,6 +196,124 @@ def test_allows_cancelling_a_pr_only_workflow(repo):
     assert "concurrency" not in rules(repo)
 
 
+def concurrency_findings(root: Path, on) -> bool:
+    """Whether a workflow with these triggers is reported for cancelling."""
+    workflows = root / ".github/workflows"
+    workflows.mkdir(parents=True, exist_ok=True)
+    workflow = {
+        "name": "x",
+        "on": on,
+        "permissions": {},
+        "concurrency": {"group": "x", "cancel-in-progress": True},
+        "jobs": {},
+    }
+    (workflows / "x.yml").write_text(yaml.safe_dump(workflow, sort_keys=False))
+    return "concurrency" in rules(root)
+
+
+@pytest.mark.parametrize(
+    "push",
+    [
+        {"branches-ignore": ["main"]},
+        {"branches-ignore": "main"},
+        {"branches-ignore": ["dependabot/**", "ma*"]},
+        {"branches-ignore": ["**"]},
+        {"branches": ["develop"]},
+        {"branches": "develop"},
+        {"branches": ["Main", "mai", "main2"]},
+        {"branches": ["feature/**", "*/main", "**/develop"]},
+        {"branches": ["**", "!main"]},
+        {"branches": ["main", "!ma[a-j]n"]},
+        {"branches": ["develop"], "tags": ["v*"]},
+        {"branches": ["develop"], "paths": ["src/**"]},
+        {"tags": ["v*"]},
+        {"tags-ignore": ["v0*"]},
+    ],
+)
+def test_allows_cancelling_a_push_workflow_that_cannot_run_on_main(tmp_path, monkeypatch, push):
+    monkeypatch.delenv("DEFAULT_BRANCH", raising=False)
+    assert not concurrency_findings(tmp_path, {"push": push})
+    assert not concurrency_findings(tmp_path, {"push": push, "pull_request": None})
+    assert concurrency_findings(tmp_path, {"push": push, "workflow_dispatch": None})
+
+
+@pytest.mark.parametrize(
+    "push",
+    [
+        None,
+        {},
+        {"paths": ["src/**"]},
+        {"branches": ["main"]},
+        {"branches": "main"},
+        {"branches": ["*"]},
+        {"branches": ["**"]},
+        {"branches": ["m?ain"]},
+        {"branches": ["mai+n"]},
+        {"branches": ["[k-n]ain"]},
+        {"branches": ["main"], "tags": ["v*"]},
+        # Order decides: a later pattern takes main back in.
+        {"branches": ["**", "!main", "ma*"]},
+        {"branches": ["!main", "**"]},
+        {"branches": ["**", "!main/**"]},
+        {"branches-ignore": ["develop"]},
+        {"branches-ignore": ["Main", "main/**", "*/main"]},
+        {"tags": []},
+        # Rejected or not documented by GitHub, so still reported.
+        {"branches": None},
+        {"branches": []},
+        {"branches": ["!develop"]},
+        {"branches": ["mai[n"]},
+        {"branches": ["release\\*"]},
+        {"branches": [1.0]},
+        {"branches": ["**/main"]},
+        {"branches-ignore": ["**/main"]},
+        {"branches": ["**", "!mai[n"]},
+        {"branches-ignore": ["mai[n"]},
+        {"branches-ignore": ["main", "!main"]},
+        {"branches": ["develop"], "branches-ignore": ["main"]},
+    ],
+)
+def test_catches_cancelling_a_push_workflow_that_may_run_on_main(tmp_path, monkeypatch, push):
+    monkeypatch.delenv("DEFAULT_BRANCH", raising=False)
+    assert concurrency_findings(tmp_path, {"push": push})
+
+
+@pytest.mark.parametrize(
+    "on",
+    [
+        "push",
+        ["push", "pull_request"],
+        {"schedule": [{"cron": "0 0 * * 1"}]},
+        {"workflow_dispatch": None},
+        {"workflow_call": None},
+        {"repository_dispatch": None},
+        {"release": {"types": ["published"]}},
+        {"create": None},
+        # These filters pick the run or queue to follow, not where this runs.
+        {"workflow_run": {"workflows": ["ci"], "branches-ignore": ["main"]}},
+        {"merge_group": {"branches-ignore": ["main"]}},
+    ],
+)
+def test_catches_cancelling_under_every_other_event(tmp_path, on):
+    assert concurrency_findings(tmp_path, on)
+
+
+def test_concurrency_uses_the_default_branch_ci_passes(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEFAULT_BRANCH", "trunk")
+    assert concurrency_findings(tmp_path, {"push": {"branches": ["trunk"]}})
+    assert not concurrency_findings(tmp_path, {"push": {"branches": ["main"]}})
+    # An event without a repository in its payload passes an empty string.
+    monkeypatch.setenv("DEFAULT_BRANCH", "")
+    assert concurrency_findings(tmp_path, {"push": {"branches": ["main"]}})
+
+
+def test_conventions_workflow_passes_the_default_branch():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/conventions.yml").read_text())
+    step = workflow["jobs"]["conventions"]["steps"][-1]
+    assert "check-conventions.py" in step["run"]
+    assert step["env"] == {"DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}"}
+
+
 def test_catches_a_security_updates_group(repo):
     def group(d):
         d["updates"][0]["groups"]["security"] = {"applies-to": "security-updates"}
