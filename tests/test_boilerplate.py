@@ -490,6 +490,19 @@ def test_every_gate_is_the_same_gate():
         assert body == first, path
 
 
+def test_every_gate_needs_every_other_job():
+    # A job left out of needs can fail without blocking a merge.
+    gates = 0
+    for path in all_workflows():
+        jobs = yaml.safe_load(path.read_text())["jobs"]
+        for job_id, job in jobs.items():
+            if str(job.get("name", "")).endswith(" gate"):
+                gates += 1
+                needs = job["needs"] if isinstance(job["needs"], list) else [job["needs"]]
+                assert set(needs) == set(jobs) - {job_id}, path.relative_to(ROOT)
+    assert gates > 1
+
+
 @pytest.mark.parametrize(
     "results, passes",
     [
