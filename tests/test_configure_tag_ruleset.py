@@ -36,6 +36,9 @@ def configure(
 ):
     if rulesets is not None:
         fake.state["repository"]["visibility"] = visibility
+        # The fixture's main ruleset stays in step unless the test brings its own.
+        if not any(r["name"] == "main" for r in rulesets):
+            rulesets = [r for r in fake.state["rulesets"] if r["name"] == "main"] + rulesets
         fake.state["rulesets"] = copy.deepcopy(rulesets)
         fake.state["parent_rulesets"] = list(parents)
     return fake.configure(*args), fake.calls

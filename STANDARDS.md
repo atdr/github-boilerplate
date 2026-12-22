@@ -467,7 +467,9 @@ delete the workflow and drop the ruleset's Copilot review rule.
 ## Repository settings
 
 Tracked as data in `settings/` and applied by `scripts/configure.sh`;
-`configure.sh <repo> --diff` reports where a repo has drifted from them.
+`configure.sh <repo> --diff` reports where a repo has drifted from them, every
+row of the table below included, and exits 1 if it has. A setting it cannot read
+stops it with an error rather than counting as off, so it needs admin access.
 
 Actions may create PRs only in a repo that runs release-please, which opens its
 release PR with `GITHUB_TOKEN`. New repos default this off, and release-please
@@ -518,6 +520,25 @@ every open PR, release-please's included, merge `main` in and rerun CI each time
 another PR lands, and in a solo repo two PRs rarely collide in a way the gates
 would catch. CI on `main` after the merge still does. "Update branch" stays
 available for when it is wanted.
+
+`--diff` compares the live ruleset with the one `--apply` would send for that
+repo and names each gate, rule, parameter or bypass actor that differs. It
+compares only the parameters `settings/ruleset-main.json` sets, because GitHub
+adds its own to a rule and each new one would otherwise read as drift in every
+repo. So a parameter changed by hand that the file does not set goes unreported;
+a rule the file does not have is reported.
+
+**CodeQL runs from default setup, not a workflow.** GitHub reports a repo with
+its own CodeQL workflow (advanced setup) as `not-configured`, the same as one
+with no scanning, so `--diff` reports drift and names the workflow. Know what
+`--apply` does there before running it: default setup disables that workflow and
+blocks its uploads. A repo that needs advanced setup is not covered by these
+settings.
+
+**Dependabot can pause itself**, after 90 days with one of its PRs open and
+nobody acting on any. Security updates then stay enabled but open no PRs, so
+`--diff` reports them as paused. Merging or closing a Dependabot PR resumes
+them; `--apply` may not, since they already count as enabled.
 
 **Release tags cannot move.** Callers pin the reusable workflows to an exact tag
 such as `v1.1.0`, and `conventions.yml` fetches its checker at that commit, so a

@@ -59,6 +59,10 @@ scripts/configure.sh atdr/my-package
 scripts/configure.sh atdr/my-package --apply
 ```
 
+Later, `scripts/configure.sh atdr/my-package --diff` changes nothing and reports
+each setting that no longer matches, a gate dropped from the ruleset or a
+security feature switched off included.
+
 In a public repo, `configure.sh` also creates the Actions policy that lets
 `auto-merge.yml` run on `pull_request_target`, so run it before merging the PR
 that adds auto-merge. See "Adding auto-merge to a repo" in `STANDARDS.md`.
