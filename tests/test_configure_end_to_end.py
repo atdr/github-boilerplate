@@ -329,6 +329,43 @@ def test_apply_sends_the_bodies_for_the_shape(tmp_path):
     assert repo.state["repository"]["allow_auto_merge"] is False
 
 
+def gh(repo: FakeRepo, *args: str) -> subprocess.CompletedProcess:
+    (repo.dir / "state.json").write_text(json.dumps(repo.state))
+    return subprocess.run(
+        [repo.dir / "bin/gh", *args],
+        env={"PATH": os.environ["PATH"], "FAKE_GH_DIR": str(repo.dir)},
+        capture_output=True,
+        text=True,
+    )
+
+
+# configure.sh writes these but --diff does not read them back yet, so their
+# shapes (as GitHub's REST API answers) are pinned here.
+def test_the_fake_reads_back_what_configure_writes(tmp_path):
+    repo = FakeRepo(tmp_path, gates=("checks",))
+
+    def read(path: str) -> dict:
+        result = gh(repo, "api", f"{BASE}/{path}")
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    main = read("rulesets/1")
+    assert main["current_user_can_bypass"] == "never" and main["source"] == SLUG
+    sent = tracked_main_ruleset(("checks",))
+    pull_request = next(r for r in main["rules"] if r["type"] == "pull_request")["parameters"]
+    assert pull_request["required_reviewers"] == []
+    assert main["rules"] != sent["rules"], "GitHub adds parameters nobody sent"
+    assert read("automated-security-fixes") == {"enabled": True, "paused": False}
+    assert read("private-vulnerability-reporting") == {"enabled": True}
+    assert read("code-scanning/default-setup")["state"] == "configured"
+    # On answers 204 with no body, off answers 404.
+    assert gh(repo, "api", f"{BASE}/vulnerability-alerts").stdout == ""
+    repo.state["security"]["vulnerability_alerts"] = False
+    off = gh(repo, "api", f"{BASE}/vulnerability-alerts")
+    assert off.returncode == 1
+    assert "Vulnerability alerts are disabled. (HTTP 404)" in off.stderr
+
+
 @pytest.mark.parametrize(
     "args",
     [
@@ -343,13 +380,7 @@ def test_apply_sends_the_bodies_for_the_shape(tmp_path):
 )
 def test_the_fake_refuses_what_it_does_not_model(tmp_path, args):
     repo = FakeRepo(tmp_path)
-    (repo.dir / "state.json").write_text(json.dumps(repo.state))
-    result = subprocess.run(
-        [repo.dir / "bin/gh", *args],
-        env={"PATH": os.environ["PATH"], "FAKE_GH_DIR": str(repo.dir)},
-        capture_output=True,
-        text=True,
-    )
+    result = gh(repo, *args)
     assert result.returncode == 99
     assert result.stdout == ""
     assert "fake gh:" in (repo.dir / "errors").read_text()
