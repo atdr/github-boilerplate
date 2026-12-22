@@ -603,7 +603,10 @@ def check_workflows(root: Path, f: Findings) -> None:
 
 
 def check_dependabot(root: Path, f: Findings) -> None:
+    # GitHub reads either extension. With both present, .yml is the one checked.
     path = root / ".github" / "dependabot.yml"
+    if not path.is_file():
+        path = path.with_suffix(".yaml")
     if not path.is_file():
         f.add(root, "dependabot", "missing .github/dependabot.yml")
         return
@@ -670,7 +673,14 @@ def check_instructions(root: Path, f: Findings) -> None:
     claude = root / "CLAUDE.md"
     if not agents.is_file():
         f.add(root, "agents-md", "missing AGENTS.md")
-    if not claude.is_symlink() or os.readlink(claude) != "AGENTS.md":
+    if claude.is_symlink():
+        reads_agents = os.readlink(claude) == "AGENTS.md"
+    else:
+        # A repo that cannot hold symlinks imports the file instead.
+        reads_agents = claude.is_file() and (
+            claude.read_text(errors="replace").strip() == "@AGENTS.md"
+        )
+    if not reads_agents:
         f.add(
             root,
             "agents-md",
@@ -678,10 +688,30 @@ def check_instructions(root: Path, f: Findings) -> None:
         )
 
 
+ATTRIBUTE = re.compile(r"[-!]?([A-Za-z0-9_.][-A-Za-z0-9_.]*)(=\S*)?")
+
+
+def normalises_text(line: str) -> bool:
+    """Whether a .gitattributes line gives every file text=auto. Git takes the
+    last word on an attribute, `binary` includes -text, and one invalid name (a
+    trailing comment, say) voids the whole line."""
+    pattern, *attributes = line.split() or [""]
+    if pattern != "*":
+        return False
+    text = None
+    for attribute in attributes:
+        match = ATTRIBUTE.fullmatch(attribute)
+        if not match:
+            return False
+        if match[1] == "text" or attribute == "binary":
+            text = attribute
+    return text == "text=auto"
+
+
 def check_gitattributes(root: Path, f: Findings) -> None:
     path = root / ".gitattributes"
     lines = path.read_text().splitlines() if path.is_file() else []
-    if not any(line.split() == ["*", "text=auto"] for line in lines):
+    if not any(normalises_text(line) for line in lines):
         f.add(root, "gitattributes", ".gitattributes must contain '* text=auto'")
 
 

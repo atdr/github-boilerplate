@@ -218,6 +218,89 @@ def test_catches_claude_md_as_a_real_file(repo):
     assert "agents-md" in rules(repo)
 
 
+def test_allows_a_claude_md_that_only_imports_agents_md(repo):
+    (repo / "CLAUDE.md").unlink()
+    (repo / "CLAUDE.md").write_text("@AGENTS.md\n")
+    assert "agents-md" not in rules(repo)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "AGENTS.md\n", "@README.md\n", "@AGENTS.md\nAlso run the tests.\n", "See @AGENTS.md\n"],
+)
+def test_catches_a_claude_md_that_is_more_or_less_than_the_import(repo, text):
+    (repo / "CLAUDE.md").unlink()
+    (repo / "CLAUDE.md").write_text(text)
+    assert "agents-md" in rules(repo)
+
+
+def test_catches_a_claude_md_linked_to_another_file(repo):
+    (repo / "CLAUDE.md").unlink()
+    (repo / "other.md").write_text("@AGENTS.md\n")
+    (repo / "CLAUDE.md").symlink_to("other.md")
+    assert "agents-md" in rules(repo)
+
+
+@pytest.mark.parametrize(
+    "line, normalises",
+    [
+        ("* text=auto", True),
+        ("* text=auto eol=lf", True),
+        ("*  eol=lf\ttext=auto", True),
+        ("* text=auto diff -merge", True),
+        ("* -text text=auto", True),
+        ("* binary text=auto", True),
+        ("* text=auto -text", False),
+        ("* text=auto !text", False),
+        ("* text=auto -text=auto", False),
+        ("* text=auto binary", False),
+        ("* text=auto # everything", False),
+        ("# * text=auto", False),
+        ("#* text=auto", False),
+        ("* eol=lf", False),
+        ("*.md text=auto", False),
+    ],
+)
+def test_gitattributes_line_is_read_as_git_reads_it(tmp_path, line, normalises):
+    (tmp_path / ".gitattributes").write_text(line + "\n")
+    assert ("gitattributes" not in rules(tmp_path)) is normalises
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    git = subprocess.run(
+        ["git", "check-attr", "text", "any.file"], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert (git.stdout.strip() == "any.file: text: auto") is normalises
+
+
+def test_allows_dependabot_yaml(repo):
+    github = repo / ".github"
+    (github / "dependabot.yml").rename(github / "dependabot.yaml")
+    assert checker.run(repo) == []
+
+
+def test_checks_inside_dependabot_yaml(repo):
+    github = repo / ".github"
+    (github / "dependabot.yml").unlink()
+    (github / "dependabot.yaml").write_text("version: 2\nupdates: []\n")
+    assert [(path, rule) for path, rule, _ in checker.run(repo)] == [
+        (".github/dependabot.yaml", "dependabot")
+    ]
+
+
+def test_dependabot_yml_is_the_one_checked_when_both_exist(repo):
+    github = repo / ".github"
+    good = (github / "dependabot.yml").read_text()
+    (github / "dependabot.yaml").write_text("updates: []\n")
+    assert checker.run(repo) == []
+    (github / "dependabot.yaml").write_text(good)
+    (github / "dependabot.yml").write_text("updates: []\n")
+    assert "dependabot" in rules(repo)
+
+
+def test_catches_a_missing_dependabot_config(repo):
+    (repo / ".github/dependabot.yml").unlink()
+    assert "dependabot" in rules(repo)
+
+
 def test_catches_a_drifted_commit_type_list(repo):
     path = repo / "commitlint.config.js"
     path.write_text(path.read_text().replace("'perf', ", ""))

@@ -302,11 +302,12 @@ read `vars` but not `secrets`.
 
 ## Dependabot
 
-- **Always a `github-actions` entry** [dependabot]. Major-tag pins (`@v7`)
-  absorb minor and patch releases but never cross a major. It also bumps the
-  exact-tag pins on this repo's reusable workflows. Those pins are grouped:
-  Dependabot counts each workflow file as its own dependency, and ungrouped one
-  release would open a PR per file.
+- **Always a `github-actions` entry** [dependabot], in `.github/dependabot.yml`
+  or `.github/dependabot.yaml`. If both exist, the `.yml` file is checked.
+  Major-tag pins (`@v7`) absorb minor and patch releases but never cross a
+  major. It also bumps the exact-tag pins on this repo's reusable workflows.
+  Those pins are grouped: Dependabot counts each workflow file as its own
+  dependency, and ungrouped one release would open a PR per file.
 
 - **Commit SHAs where the token can write, major tags elsewhere.** A job that
   holds `id-token: write` or any write scope, its own or the workflow's, pins
@@ -576,8 +577,12 @@ than failing.
 
 - **`AGENTS.md`, with `CLAUDE.md` a symlink to it** [agents-md]. One file every
   tool reads. Stable instructions only: commands, architecture, conventions,
-  gotchas. No status, TODOs or changelog.
-- **`.gitattributes`** with `* text=auto` [gitattributes].
+  gotchas. No status, TODOs or changelog. A repo that cannot hold symlinks (one
+  with Windows checkouts, say) makes `CLAUDE.md` a real file whose only line is
+  `@AGENTS.md`, which Claude Code imports.
+- **`.gitattributes`** with `* text=auto` [gitattributes]. More attributes may
+  share the line (`* text=auto eol=lf`), as long as none undoes it, as `-text`
+  or `binary` after it would.
 - **`SECURITY.md`** pointing at private vulnerability reporting, and asking
   reporters not to paste real secrets.
 - **`.github/pull_request_template.md`**: What changed, Why, Checks, Test plan.
