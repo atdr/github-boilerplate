@@ -224,6 +224,41 @@ is checked: generic ones by `conventions.yml`, repo-specific ones by the repo's
 own test suite (philipsair's test that fails when a runtime dependency appears
 while Dependabot's prefix still says `chore`, for example).
 
+### Files a repo does not own [conventions-exempt]
+
+A platform may generate and overwrite some of a repo's workflows, or a tool may
+compile a file from another source. Nobody in the repo may edit those, so the
+repo lists them in `.github/conventions-exempt.yml`:
+
+```yaml
+- path: .github/workflows/platform-*.yml
+  reason: the platform generates these and overwrites edits
+- path: .github/workflows/triage.lock.yml
+  reason: compiled from triage.md
+  rules: [job-timeout, workflow-name]
+```
+
+- **`path`** is matched against the whole path from the repo root, with case
+  counting. `*` and `?` stop at a slash, `**` crosses it, and a final `/` means
+  everything under that folder. A folder's name without the slash matches
+  nothing inside it.
+- **`reason`** is required.
+- **`rules`** lists the rule ids to switch off. Without it, all of them are.
+
+A finding about a missing file, or one reported against the repo root (`.`), is
+exempt under the name of the file it is about: `CLAUDE.md`, `.gitattributes`,
+`.prettierignore`, `.github/dependabot.yml`. For the release-please pair, either
+name works.
+
+The check prints every entry with its reason and what it skipped, and says when
+an entry has nothing to skip, without failing. A faulty entry (no reason, an
+unknown rule or key) fails the check and exempts nothing. The file cannot exempt
+problems in itself.
+
+**Why:** in one repo, files nobody there may edit made up about 70% of the
+findings, which hid the ones worth fixing. An exemption is for a file the repo
+does not own, not for a rule it would rather not follow.
+
 ## Commits, PRs and releases
 
 ### One commit type list [commit-types]
@@ -253,7 +288,8 @@ shows in the changelog. `config-conventional`'s own default allows `build`,
 
 - Runs on push to `main` and daily. Inline `release-type` until the repo needs a
   `release-please-config.json` (extra-files, pre-1.0 bump rules, several
-  packages) [release-please: the config and manifest come as a pair].
+  packages). That file and `.release-please-manifest.json` come as a pair
+  [release-please].
 - Publishing is a later job in the same workflow, gated on `release_created`. A
   release made with `GITHUB_TOKEN` starts no `on: release` workflow.
 - The release PR's own runs are created but held for "Approve and run". Approve
@@ -601,6 +637,10 @@ than failing.
   shields.io with `style=flat-square`, lowercase labels except `CI`, and the CI
   badge on `branch=main` so a failing PR does not turn it red. Then install,
   quick start, configuration, development, contributing, license.
+
+None of them keeps an unfilled `__OWNER__` or `__REPO__` [placeholders]. Since
+`apply.sh` fills both in, one left behind means a file was copied from
+`template/` by hand.
 
 ## Repository profile
 

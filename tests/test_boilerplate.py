@@ -4,6 +4,7 @@ must agree with each other do."""
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
@@ -450,6 +451,203 @@ def test_catches_a_project_status_with_no_threshold(repo):
 
 
 # --- things that must agree --------------------------------------------------
+
+
+def exempt(root: Path, *entries) -> None:
+    (root / ".github").mkdir(exist_ok=True)
+    (root / checker.EXEMPT_FILE).write_text(yaml.safe_dump(list(entries)))
+
+
+def add_generated_workflow(root: Path, name: str = "platform-sync") -> str:
+    """A workflow that breaks workflow-name, workflow-permissions and job-timeout."""
+    path = root / f".github/workflows/{name}.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("name: Sync\non: push\njobs:\n  sync:\n    steps: []\n")
+    return path.relative_to(root).as_posix()
+
+
+def test_exempts_a_path_from_every_rule_and_prints_what_it_skipped(repo, capsys):
+    path = add_generated_workflow(repo)
+    assert checker.main(["", str(repo)]) == 1
+    capsys.readouterr()
+    exempt(repo, {"path": ".github/workflows/platform-*.yml", "reason": "generated\nupstream"})
+    assert checker.main(["", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "Exempt '.github/workflows/platform-*.yml' (generated upstream): 3 finding(s)" in out
+    for rule in ("workflow-name", "workflow-permissions", "job-timeout"):
+        assert f"  {path}: [{rule}] " in out
+    assert "All conventions met, apart from the exempt findings above." in out
+
+
+def test_an_exemption_annotates_nothing_in_ci(repo, capsys, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    exempt(repo, {"path": add_generated_workflow(repo), "reason": "generated"})
+    assert checker.main(["", str(repo)]) == 0
+    assert "::" not in capsys.readouterr().out
+
+
+def test_an_exemption_covers_only_its_rules_and_paths(repo):
+    path = add_generated_workflow(repo)
+    other = add_generated_workflow(repo, "ours")
+    exempt(repo, {"path": path, "reason": "generated", "rules": ["job-timeout", "workflow-name"]})
+    assert sorted((where, rule) for where, rule, _ in checker.run(repo)) == [
+        (other, "job-timeout"),
+        (other, "workflow-name"),
+        (other, "workflow-permissions"),
+        (path, "workflow-permissions"),
+    ]
+
+
+def test_an_exemption_that_matches_nothing_is_mentioned_without_failing(repo, capsys):
+    exempt(repo, {"path": "gone.yml", "reason": "generated"})
+    assert checker.main(["", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "Exempt 'gone.yml' (generated): nothing to skip" in out
+    assert out.endswith("\nAll conventions met.\n")
+
+
+def test_output_without_an_exemption_file_is_the_findings_alone(tmp_path, capsys):
+    apply("core", tmp_path)
+    assert checker.main(["", str(tmp_path)]) == 0
+    assert capsys.readouterr().out == "All conventions met.\n"
+    (tmp_path / "AGENTS.md").unlink()
+    assert checker.main(["", str(tmp_path)]) == 1
+    assert capsys.readouterr().out == (
+        ".: [agents-md] missing AGENTS.md\n\n1 convention(s) not met. See STANDARDS.md.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "pattern, path, matches",
+    [
+        ("a/b.yml", "a/b.yml", True),
+        ("b.yml", "a/b.yml", False),
+        ("a/b", "a/b.yml", False),
+        ("A/b.yml", "a/b.yml", False),
+        ("a.yml", "axyml", False),
+        ("*", "b.yml", True),
+        ("*", "a/b.yml", False),
+        ("a/*", "a/b/c.yml", False),
+        ("a/*.yml", "a/.b.yml", True),
+        ("a/?.yml", "a/b.yml", True),
+        ("a?b.yml", "a/b.yml", False),
+        ("**", ".github/a/b.yml", True),
+        ("a/**", "a/b/c.yml", True),
+        ("a/**", "ab/c.yml", False),
+        ("**/b.yml", "b.yml", True),
+        ("**/b.yml", "a/c/b.yml", True),
+        ("**/b.yml", "a/ab.yml", False),
+        ("a/**/b.yml", "a/b.yml", True),
+        ("a**/b.yml", "ab.yml", False),
+        ("a/", "a/b/c.yml", True),
+        ("a/", "ab/c.yml", False),
+        ("a", "a/b.yml", False),
+        (".", "a.yml", False),
+        ("[ab].yml", "a.yml", False),
+        ("[ab].yml", "[ab].yml", True),
+    ],
+)
+def test_exemption_globs(pattern, path, matches):
+    assert checker.glob_matches(pattern, path) is matches
+
+
+ROOT_FINDINGS = {
+    "AGENTS.md": "agents-md",
+    "CLAUDE.md": "agents-md",
+    ".gitattributes": "gitattributes",
+    ".github/dependabot.yml": "dependabot",
+    ".github/dependabot.yaml": "dependabot",
+    "release-please-config.json": "release-please",
+    ".release-please-manifest.json": "release-please",
+    ".prettierignore": "markdown-formatter",
+}
+
+
+@pytest.mark.parametrize("path, rule", ROOT_FINDINGS.items())
+def test_a_finding_on_the_repo_root_is_exempt_by_the_file_it_is_about(tmp_path, path, rule):
+    (tmp_path / ".mdformat.toml").write_text("")
+    (tmp_path / ".prettierrc").write_text("{}")
+    (tmp_path / "release-please-config.json").write_text("{}")
+    before = checker.run(tmp_path)
+    assert {where for where, _, _ in before} == {"."}
+    assert {found for _, found, _ in before} == set(ROOT_FINDINGS.values())
+    exempt(tmp_path, {"path": path, "reason": "generated"})
+    hidden = [error for error in before if error not in checker.run(tmp_path)]
+    assert [found for _, found, _ in hidden] == [rule]
+    exempt(tmp_path, {"path": ".", "reason": "generated"})
+    assert checker.run(tmp_path) == before
+
+
+@pytest.mark.parametrize(
+    "text, problem",
+    [
+        ("path: a.yml\nreason: x\n", "must be a list"),
+        ("- a.yml\n", "entry 1: must be a mapping"),
+        ("- path: '**'\n", "entry 1: set reason"),
+        ("- {path: '**', reason: ' '}\n", "entry 1: set reason"),
+        ("- {path: '**', reason: 2024}\n", "entry 1: set reason"),
+        ("- reason: x\n", "entry 1: set path"),
+        ("- {path: '**', reason: x, rules: [job-timeouts]}\n", "unknown rule 'job-timeouts'"),
+        ("- {path: '**', reason: x, rules: [conventions-exempt]}\n", "unknown rule"),
+        ("- {path: '**', reason: x, rules: [[job-timeout]]}\n", "unknown rule"),
+        ("- {path: '**', reason: x, rules: job-timeout}\n", "rules must be a list"),
+        ("- {path: '**', reason: x, rules: []}\n", "rules must be a list"),
+        ("- {path: '**', reason: x, rules: }\n", "rules must be a list"),
+        ("- {path: '**', reason: x, rule: [job-timeout]}\n", "unknown key 'rule'"),
+        ("- path: *.yml\n  reason: x\n", "not readable as YAML"),
+        ("- path: a\n  reason: 2024-99-99\n", "not readable as YAML"),
+    ],
+)
+def test_a_faulty_exemption_is_reported_and_exempts_nothing(repo, text, problem):
+    path = add_generated_workflow(repo)
+    before = checker.run(repo)
+    assert {where for where, _, _ in before} == {path}
+    (repo / checker.EXEMPT_FILE).write_text(text)
+    after = checker.run(repo)
+    assert after[: len(before)] == before
+    assert [(where, rule) for where, rule, _ in after[len(before) :]] == [
+        (checker.EXEMPT_FILE, "conventions-exempt")
+    ]
+    assert problem in after[-1][2]
+    assert "\n" not in after[-1][2]
+
+
+def test_a_faulty_exemption_leaves_the_others_working(repo):
+    exempt(repo, {"path": "a"}, {"path": add_generated_workflow(repo), "reason": "generated"})
+    assert rules(repo) == {"conventions-exempt"}
+
+
+def test_the_exemption_file_cannot_exempt_itself(repo):
+    everything = {"path": "**", "reason": "__OWNER__ said so"}
+    exempt(repo, everything, {"path": checker.EXEMPT_FILE})
+    assert {(path, rule) for path, rule, _ in checker.run(repo)} == {
+        (checker.EXEMPT_FILE, "placeholders"),
+        (checker.EXEMPT_FILE, "conventions-exempt"),
+    }
+
+
+@pytest.mark.parametrize("text", ["", "# none yet\n", "[]\n"])
+def test_an_empty_exemption_file_is_fine(repo, text):
+    (repo / checker.EXEMPT_FILE).write_text(text)
+    assert checker.run(repo) == []
+
+
+def test_every_rule_can_be_exempted_and_is_documented():
+    source = (ROOT / "scripts/check-conventions.py").read_text()
+    reported = {
+        call.args[1].value
+        for call in ast.walk(ast.parse(source))
+        if isinstance(call, ast.Call) and ast.unparse(call.func) == "f.add"
+    }
+    assert reported == checker.RULES | {"conventions-exempt"}
+    documented = set(re.findall(r"\[([a-z-]+)\]", (ROOT / "STANDARDS.md").read_text()))
+    assert reported <= documented
+
+
+def test_the_documented_exemptions_are_valid(repo):
+    section = (ROOT / "STANDARDS.md").read_text().split("[conventions-exempt]\n")[1]
+    (repo / checker.EXEMPT_FILE).write_text(section.split("```yaml\n")[1].split("```")[0])
+    assert checker.run(repo) == []
 
 
 def test_conventional_types_match_the_checker():
