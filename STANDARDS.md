@@ -20,6 +20,13 @@ The template has a shared core and one overlay per ecosystem.
 | `template/python` | pytest and ruff CI, PyPI publishing, pre-commit               |
 | `template/tex`    | The atdr/latex-build workflow, tex-fmt, pre-commit            |
 
+These files are copied, so a release bump in a repo moves its workflow pins and
+nothing else. `scripts/template-drift.sh <owner/repo>` compares a repo's copies
+with the template at the release it pins, and lists the files that a move to the
+current template needs copied. A difference is not a fault: repos are expected
+to adapt their copies. It is there to find the template changes that never
+arrived.
+
 Rule of thumb for where something goes: if it depends on the language's package
 manager or toolchain, it is an overlay. Otherwise it is core, and is decided
 once.

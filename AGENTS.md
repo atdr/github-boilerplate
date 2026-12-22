@@ -20,6 +20,7 @@ shellcheck scripts/*.sh && shellcheck --shell=sh template/node/.husky/*
 npx markdownlint-cli2 && mdformat --check .
 
 scripts/apply.sh <node|python|tex|core> <target-dir> [--force|--diff]
+scripts/template-drift.sh <dir|owner/repo> [--overlay <name>] [--at <ref>] [--diff]  # read only
 scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
 ```
 
@@ -68,14 +69,14 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
   need it ported and any local divergence that rules out a plain copy. Start
   from the dependency graph's dependents
   (`https://github.com/atdr/github-boilerplate/network/dependents`, HTML only,
-  no API). Clone each and run `scripts/apply.sh <overlay> <clone> --diff` from
-  the changed checkout: it resolves and renders the files as an apply would, and
-  lists the missing ones. A repo needs the change where a path the change
-  touches is missing or differs there. Run it from the base commit too: a path
-  that already differed there has diverged locally, so a plain copy would
-  overwrite the repo's own edits. `--diff` cannot see removals, so also name a
-  repo that still has a path the change removed for its overlay. The graph lists
-  public repos only, so say so.
+  no API) and run `scripts/template-drift.sh <owner/repo>` on each from the
+  changed checkout. Its "Moving to this checkout" section lists what the repo
+  needs since the release it pins: `copy` and `add` take a plain copy, `merge`
+  has local edits it would overwrite, `remove` is gone from the template, `done`
+  is already there, and `absent` is a file the repo does without. The graph
+  lists public repos only, so say so.
+- **Skeletons:** the files a repo is meant to rewrite are listed in both
+  `apply.sh` and `template-drift.sh`; a test fails if they disagree.
 - **Placeholders:** `__OWNER__` and `__REPO__` in template files, filled by
   `apply.sh`.
 - **Scripts** target bash 3.2 (macOS's `/bin/bash`): no `mapfile`, no
