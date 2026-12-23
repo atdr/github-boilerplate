@@ -7,6 +7,9 @@ Each rule here exists because the prose version of it drifted at least once in
 a real repo. Enforcing it is what keeps it true. Every finding names its rule,
 and STANDARDS.md has a section per rule saying why.
 
+A repo lists files it does not own in .github/conventions-exempt.yml. Findings
+about them are printed as skipped and do not fail the check.
+
 Runs in CI through .github/workflows/conventions.yml, and locally by hand.
 Exits 1 if anything fails.
 """
@@ -18,12 +21,35 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
 # The single list of commit types. conventional.yml's `types` default must
 # match it, and so must every commitlint or pre-commit config.
 COMMIT_TYPES = ["feat", "fix", "perf", "refactor", "test", "docs", "chore", "ci"]
+
+# Every rule an exemption may name. conventions-exempt, which reports mistakes in
+# the exemption file itself, is not one of them.
+RULES = {
+    "agents-md",
+    "codecov",
+    "commit-types",
+    "concurrency",
+    "dependabot",
+    "dependabot-prefix",
+    "dependabot-security-group",
+    "dependabot-uv",
+    "gitattributes",
+    "job-timeout",
+    "markdown-formatter",
+    "placeholders",
+    "publish-build",
+    "release-please",
+    "workflow-name",
+    "workflow-permissions",
+}
+EXEMPT_FILE = ".github/conventions-exempt.yml"
 
 PR_ONLY_EVENTS = {"pull_request", "pull_request_target"}
 COMMITLINT_CONFIGS = [
@@ -38,9 +64,15 @@ class Findings:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.errors: list[tuple[str, str, str]] = []
+        # The files each error is about, which is what an exemption matches.
+        self.files: list[tuple[str, ...]] = []
 
-    def add(self, path: Path, rule: str, message: str) -> None:
-        self.errors.append((str(path.relative_to(self.root)), rule, message))
+    def add(self, path: Path, rule: str, message: str, about: tuple[str, ...] = ()) -> None:
+        """Record a finding. One reported against the repo root, such as a
+        missing file, names the files it is about."""
+        where = path.relative_to(self.root).as_posix()
+        self.errors.append((where, rule, message))
+        self.files.append(about or (where,))
 
 
 def load_yaml(path: Path):
@@ -48,9 +80,13 @@ def load_yaml(path: Path):
         return yaml.safe_load(f)
 
 
-def triggers(workflow: dict) -> set[str]:
+def trigger_block(workflow: dict):
     # PyYAML follows YAML 1.1, where a bare `on` key parses as boolean True.
-    on = workflow.get("on", workflow.get(True))
+    return workflow.get("on", workflow.get(True))
+
+
+def triggers(workflow: dict) -> set[str]:
+    on = trigger_block(workflow)
     if isinstance(on, str):
         return {on}
     if isinstance(on, list):
@@ -58,6 +94,95 @@ def triggers(workflow: dict) -> set[str]:
     if isinstance(on, dict):
         return set(on)
     return set()
+
+
+# GitHub's filter patterns: ** matches anything, * anything but a slash, [ab]
+# one listed character, and ? and + repeat the character before them.
+FILTER_TOKEN = re.compile(r"(\*\*)|(\*)|(\[[A-Za-z0-9-]+\])|([?+])|([^\[\]\\!])")
+
+
+def filter_matches(pattern, name: str) -> bool | None:
+    """Whether a branch filter pattern matches a name, or None for a pattern
+    this cannot read, so that the caller can pick the cautious answer."""
+    if not isinstance(pattern, str) or not pattern:
+        return None
+    regex, i = "", 0
+    while i < len(pattern):
+        token = FILTER_TOKEN.match(pattern, i)
+        if not token:
+            return None
+        many, one, listed, repeat, literal = token.groups()
+        if many or one:
+            regex += ".*" if many else "[^/]*"
+        elif repeat:
+            # Only a single character can be repeated, and only once.
+            if i == 0 or pattern[i - 1] in "*?+":
+                return None
+            regex += repeat
+        else:
+            regex += listed or re.escape(literal)
+        i = token.end()
+    try:
+        matched = re.fullmatch(regex, name) is not None
+    except re.error:
+        return None
+    # GitHub documents **/ as also matching no folder at all, but for paths only.
+    if not matched and "**/" in pattern:
+        return None if filter_matches(pattern.replace("**/", ""), name) else False
+    return matched
+
+
+def push_reaches(push, branch: str) -> bool:
+    """Whether an `on: push` block can start a run on the branch. Anything
+    GitHub does not document, or would reject, counts as yes, wherever in the
+    block it is."""
+    if not isinstance(push, dict):
+        return True
+    # Each filter present, as (whether the pattern is negated, whether it
+    # matches the branch) pairs. Tag patterns are read only to see they can be.
+    filters = {}
+    for key in ("branches", "branches-ignore", "tags", "tags-ignore"):
+        if key not in push:
+            continue
+        patterns = [push[key]] if isinstance(push[key], str) else push[key]
+        if not isinstance(patterns, list) or not patterns:
+            return True
+        filters[key] = []
+        for pattern in patterns:
+            negated = isinstance(pattern, str) and pattern.startswith("!")
+            matches = filter_matches(pattern[1:] if negated else pattern, branch)
+            if matches is None:
+                return True
+            filters[key].append((negated, matches))
+        negations = [negated for negated, _ in filters[key]]
+        # An ignore list takes no negation, and the others need a pattern to negate.
+        if all(negations) or (key.endswith("-ignore") and any(negations)):
+            return True
+    if {"branches", "branches-ignore"} <= set(filters) or {"tags", "tags-ignore"} <= set(filters):
+        return True
+    if "branches-ignore" in filters:
+        return not any(matches for _, matches in filters["branches-ignore"])
+    if "branches" in filters:
+        # The last pattern to match decides.
+        return next(
+            (not negated for negated, matches in reversed(filters["branches"]) if matches), False
+        )
+    # With only a tag filter, a push to a branch starts nothing.
+    return not filters
+
+
+def runs_on_default_branch(workflow: dict) -> bool:
+    """Whether any trigger but a pull request can start a run on the default
+    branch. Only push takes a filter that rules it out: the branch filters of
+    workflow_run and merge_group choose other runs and queues, and every other
+    event may run there or act for it."""
+    others = triggers(workflow) - PR_ONLY_EVENTS
+    if others != {"push"}:
+        return bool(others)
+    on = trigger_block(workflow)
+    # conventions.yml passes the real name. Run by hand, the house rule holds.
+    branch = os.environ.get("DEFAULT_BRANCH") or "main"
+    return push_reaches(on["push"] if isinstance(on, dict) else None, branch)
 
 
 # What counts is a command the shell runs, not text it prints. A step is split
@@ -539,7 +664,7 @@ def check_workflows(root: Path, f: Findings) -> None:
         # Superseded runs may be cancelled on pull requests only. On main every
         # commit keeps its own result, and a release, publish or deploy
         # cancelled halfway can leave a tag with no package.
-        if not triggers(workflow) <= PR_ONLY_EVENTS:
+        if runs_on_default_branch(workflow):
             blocks = [("workflow", workflow.get("concurrency"))] + [
                 (f"job {job_id!r}", job.get("concurrency"))
                 for job_id, job in (workflow.get("jobs") or {}).items()
@@ -603,9 +728,17 @@ def check_workflows(root: Path, f: Findings) -> None:
 
 
 def check_dependabot(root: Path, f: Findings) -> None:
+    # GitHub reads either extension. With both present, .yml is the one checked.
     path = root / ".github" / "dependabot.yml"
     if not path.is_file():
-        f.add(root, "dependabot", "missing .github/dependabot.yml")
+        path = path.with_suffix(".yaml")
+    if not path.is_file():
+        f.add(
+            root,
+            "dependabot",
+            "missing .github/dependabot.yml",
+            about=(".github/dependabot.yml", ".github/dependabot.yaml"),
+        )
         return
     config = load_yaml(path) or {}
     updates = config.get("updates") or []
@@ -669,20 +802,64 @@ def check_instructions(root: Path, f: Findings) -> None:
     agents = root / "AGENTS.md"
     claude = root / "CLAUDE.md"
     if not agents.is_file():
-        f.add(root, "agents-md", "missing AGENTS.md")
-    if not claude.is_symlink() or os.readlink(claude) != "AGENTS.md":
+        f.add(root, "agents-md", "missing AGENTS.md", about=("AGENTS.md",))
+    if claude.is_symlink():
+        reads_agents = os.readlink(claude) == "AGENTS.md"
+    else:
+        # A repo that cannot hold symlinks imports the file instead.
+        reads_agents = claude.is_file() and (
+            claude.read_text(errors="replace").strip() == "@AGENTS.md"
+        )
+    if not reads_agents:
         f.add(
             root,
             "agents-md",
             "CLAUDE.md must be a symlink to AGENTS.md, so every tool reads one file",
+            about=("CLAUDE.md",),
         )
+
+
+ATTRIBUTE = re.compile(r"[-!]?([A-Za-z0-9_.][-A-Za-z0-9_.]*)(=\S*)?")
+
+
+def text_attribute(attributes: list[str], macros: dict[str, list[str]], seen=frozenset()):
+    """The last word on `text` in a list of attributes, or None. A macro stands
+    for its own attributes, but only where it is set, not as -name or name=value."""
+    text = None
+    for attribute in attributes:
+        if ATTRIBUTE.fullmatch(attribute)[1] == "text":
+            text = attribute
+        elif attribute in macros and attribute not in seen:
+            text = text_attribute(macros[attribute], macros, seen | {attribute}) or text
+    return text
+
+
+def normalises_text(lines: list[str]) -> bool:
+    """Whether a .gitattributes line gives every file text=auto."""
+    macros = {"binary": ["-diff", "-merge", "-text"]}
+    for_every_file = []
+    for line in lines:
+        pattern, *attributes = line.split() or [""]
+        # One invalid name (a trailing comment, say) voids the whole line.
+        if not all(ATTRIBUTE.fullmatch(attribute) for attribute in attributes):
+            continue
+        if pattern.startswith("[attr]"):
+            macros[pattern.removeprefix("[attr]")] = attributes
+        elif pattern == "*":
+            for_every_file.append(attributes)
+    return any(text_attribute(attributes, macros) == "text=auto" for attributes in for_every_file)
 
 
 def check_gitattributes(root: Path, f: Findings) -> None:
     path = root / ".gitattributes"
     lines = path.read_text().splitlines() if path.is_file() else []
-    if not any(line.split() == ["*", "text=auto"] for line in lines):
-        f.add(root, "gitattributes", ".gitattributes must contain '* text=auto'")
+    if not normalises_text(lines):
+        f.add(
+            root,
+            "gitattributes",
+            ".gitattributes must contain '* text=auto'",
+            about=(".gitattributes",),
+        )
 
 
 def type_list(text: str) -> list[str] | None:
@@ -736,6 +913,7 @@ def check_release_please(root: Path, f: Findings) -> None:
             root,
             "release-please",
             "release-please-config.json and .release-please-manifest.json come as a pair",
+            about=(config.name, manifest.name),
         )
 
 
@@ -806,6 +984,7 @@ def check_markdown_formatter(root: Path, f: Findings) -> None:
             root,
             "markdown-formatter",
             "add *.md to .prettierignore: mdformat formats Markdown, and Prettier would undo it",
+            about=(".prettierignore",),
         )
 
 
@@ -842,17 +1021,123 @@ CHECKS = [
 ]
 
 
-def run(root: Path) -> list[tuple[str, str, str]]:
-    findings = Findings(root.resolve())
+def glob_matches(pattern: str, path: str) -> bool:
+    """Match a whole path from the repo root: * and ? stop at a slash, **
+    crosses it, **/ also matches no folder, and a final / means everything
+    under that folder. Any other character is itself."""
+    if pattern.endswith("/"):
+        pattern += "**"
+    special = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    tokens = re.findall(r"(?<![^/])\*\*/|\*\*|.", pattern, re.DOTALL)
+    regex = "".join(special.get(token) or re.escape(token) for token in tokens)
+    return re.fullmatch(regex, path, re.DOTALL) is not None
+
+
+class Exemption(NamedTuple):
+    path: str
+    reason: str
+    rules: frozenset[str]
+
+
+def exemption_problems(entry) -> list[str]:
+    if not isinstance(entry, dict):
+        return ["must be a mapping with path and reason"]
+    problems = [
+        f"set {key} to some text"
+        for key in ("path", "reason")
+        if not isinstance(entry.get(key), str) or not entry[key].strip()
+    ]
+    # A misspelt `rules` would otherwise exempt the path from every rule.
+    problems += [
+        f"unknown key {key!r}; use path, reason and rules"
+        for key in entry
+        if key not in ("path", "reason", "rules")
+    ]
+    if "rules" in entry:
+        rules = entry["rules"]
+        if not isinstance(rules, list) or not rules:
+            problems.append("rules must be a list of rule ids; leave it out to exempt from all")
+        else:
+            problems += [
+                f"unknown rule {rule!r}; the ids are {', '.join(sorted(RULES))}"
+                for rule in rules
+                if not isinstance(rule, str) or rule not in RULES
+            ]
+    return problems
+
+
+def load_exemptions(root: Path, f: Findings) -> list[Exemption]:
+    """The repo's exemptions. A faulty entry is reported and exempts nothing."""
+    path = root / EXEMPT_FILE
+    if not path.is_file():
+        return []
+    try:
+        entries = load_yaml(path)
+    except (yaml.YAMLError, ValueError) as error:
+        reason = " ".join(str(error).split())
+        f.add(path, "conventions-exempt", f"not readable as YAML: {reason}")
+        return []
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        f.add(path, "conventions-exempt", "must be a list of entries with path and reason")
+        return []
+    exemptions = []
+    for number, entry in enumerate(entries, 1):
+        problems = exemption_problems(entry)
+        for problem in problems:
+            f.add(path, "conventions-exempt", f"entry {number}: {problem}")
+        if not problems:
+            reason = " ".join(entry["reason"].split())
+            rules = frozenset(entry.get("rules") or RULES)
+            exemptions.append(Exemption(entry["path"], reason, rules))
+    return exemptions
+
+
+class Result(NamedTuple):
+    errors: list[tuple[str, str, str]]
+    # Each exemption with the findings it covers. Two may cover the same one.
+    skipped: list[tuple[Exemption, list[tuple[str, str, str]]]]
+
+
+def check_repo(root: Path) -> Result:
+    f = Findings(root.resolve())
     for check in CHECKS:
-        check(findings.root, findings)
-    return findings.errors
+        check(f.root, f)
+    exemptions = load_exemptions(f.root, f)
+    errors = []
+    skipped = [(exemption, []) for exemption in exemptions]
+    for error, files in zip(f.errors, f.files, strict=True):
+        covering = [
+            found
+            for exemption, found in skipped
+            # The exemption file cannot excuse itself.
+            if error[0] != EXEMPT_FILE
+            and error[1] in exemption.rules
+            and any(glob_matches(exemption.path, file) for file in files)
+        ]
+        for found in covering:
+            found.append(error)
+        if not covering:
+            errors.append(error)
+    return Result(errors, skipped)
+
+
+def run(root: Path) -> list[tuple[str, str, str]]:
+    return check_repo(root).errors
 
 
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else ".")
-    errors = run(root)
+    errors, skipped = check_repo(root)
     annotate = os.environ.get("GITHUB_ACTIONS") == "true"
+    for exemption, found in skipped:
+        count = f"{len(found)} finding(s) skipped" if found else "nothing to skip, so remove it?"
+        print(f"Exempt {exemption.path!r} ({exemption.reason}): {count}")
+        for path, rule, message in found:
+            print(f"  {path}: [{rule}] {message}")
+    if skipped:
+        print()
     for path, rule, message in errors:
         if annotate:
             print(f"::error file={path},title={rule}::{message}")
@@ -861,7 +1146,10 @@ def main(argv: list[str]) -> int:
     if errors:
         print(f"\n{len(errors)} convention(s) not met. See STANDARDS.md.")
         return 1
-    print("All conventions met.")
+    if any(found for _, found in skipped):
+        print("All conventions met, apart from the exempt findings above.")
+    else:
+        print("All conventions met.")
     return 0
 
 

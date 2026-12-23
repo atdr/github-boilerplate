@@ -101,6 +101,15 @@ writable `contents` token.
   prerelease of a given version, a manual run), key the group by it. A publish
   cancelled halfway can leave a tag with no package.
 - **PR only workflows** (title checks) may cancel unconditionally.
+- **CI that never runs on the default branch** may do as it likes, so the check
+  leaves a workflow alone when its only trigger besides pull requests is a
+  `push` that cannot reach that branch: `branches` leaves it out,
+  `branches-ignore` covers it, or there is only a `tags` or `tags-ignore`
+  filter. Any other event counts as reaching it, and so does a filter the check
+  cannot read. The check does not judge a publish started by a tag push, so the
+  rule above for releases is yours to keep there. `conventions.yml` passes the
+  default branch's name in `DEFAULT_BRANCH`; run by hand, the check assumes
+  `main`.
 
 ### Gates
 
@@ -215,6 +224,41 @@ is checked: generic ones by `conventions.yml`, repo-specific ones by the repo's
 own test suite (philipsair's test that fails when a runtime dependency appears
 while Dependabot's prefix still says `chore`, for example).
 
+### Files a repo does not own [conventions-exempt]
+
+A platform may generate and overwrite some of a repo's workflows, or a tool may
+compile a file from another source. Nobody in the repo may edit those, so the
+repo lists them in `.github/conventions-exempt.yml`:
+
+```yaml
+- path: .github/workflows/platform-*.yml
+  reason: the platform generates these and overwrites edits
+- path: .github/workflows/triage.lock.yml
+  reason: compiled from triage.md
+  rules: [job-timeout, workflow-name]
+```
+
+- **`path`** is matched against the whole path from the repo root, with case
+  counting. `*` and `?` stop at a slash, `**` crosses it, and a final `/` means
+  everything under that folder. A folder's name without the slash matches
+  nothing inside it.
+- **`reason`** is required.
+- **`rules`** lists the rule ids to switch off. Without it, all of them are.
+
+A finding about a missing file, or one reported against the repo root (`.`), is
+exempt under the name of the file it is about: `CLAUDE.md`, `.gitattributes`,
+`.prettierignore`, `.github/dependabot.yml`. For the release-please pair, either
+name works.
+
+The check prints every entry with its reason and what it skipped, and says when
+an entry has nothing to skip, without failing. A faulty entry (no reason, an
+unknown rule or key) fails the check and exempts nothing. The file cannot exempt
+problems in itself.
+
+**Why:** in one repo, files nobody there may edit made up about 70% of the
+findings, which hid the ones worth fixing. An exemption is for a file the repo
+does not own, not for a rule it would rather not follow.
+
 ## Commits, PRs and releases
 
 ### One commit type list [commit-types]
@@ -244,7 +288,8 @@ shows in the changelog. `config-conventional`'s own default allows `build`,
 
 - Runs on push to `main` and daily. Inline `release-type` until the repo needs a
   `release-please-config.json` (extra-files, pre-1.0 bump rules, several
-  packages) [release-please: the config and manifest come as a pair].
+  packages). That file and `.release-please-manifest.json` come as a pair
+  [release-please].
 - Publishing is a later job in the same workflow, gated on `release_created`. A
   release made with `GITHUB_TOKEN` starts no `on: release` workflow.
 - The release PR's own runs are created but held for "Approve and run". Approve
@@ -302,11 +347,12 @@ read `vars` but not `secrets`.
 
 ## Dependabot
 
-- **Always a `github-actions` entry** [dependabot]. Major-tag pins (`@v7`)
-  absorb minor and patch releases but never cross a major. It also bumps the
-  exact-tag pins on this repo's reusable workflows. Those pins are grouped:
-  Dependabot counts each workflow file as its own dependency, and ungrouped one
-  release would open a PR per file.
+- **Always a `github-actions` entry** [dependabot], in `.github/dependabot.yml`
+  or `.github/dependabot.yaml`. If both exist, the `.yml` file is checked.
+  Major-tag pins (`@v7`) absorb minor and patch releases but never cross a
+  major. It also bumps the exact-tag pins on this repo's reusable workflows.
+  Those pins are grouped: Dependabot counts each workflow file as its own
+  dependency, and ungrouped one release would open a PR per file.
 
 - **Commit SHAs where the token can write, major tags elsewhere.** A job that
   holds `id-token: write` or any write scope, its own or the workflow's, pins
@@ -576,8 +622,12 @@ than failing.
 
 - **`AGENTS.md`, with `CLAUDE.md` a symlink to it** [agents-md]. One file every
   tool reads. Stable instructions only: commands, architecture, conventions,
-  gotchas. No status, TODOs or changelog.
-- **`.gitattributes`** with `* text=auto` [gitattributes].
+  gotchas. No status, TODOs or changelog. A repo that cannot hold symlinks (one
+  with Windows checkouts, say) makes `CLAUDE.md` a real file whose only line is
+  `@AGENTS.md`, which Claude Code imports.
+- **`.gitattributes`** with `* text=auto` [gitattributes]. More attributes may
+  share the line (`* text=auto eol=lf`), as long as none undoes it, as `-text`
+  or `binary` after it would.
 - **`SECURITY.md`** pointing at private vulnerability reporting, and asking
   reporters not to paste real secrets.
 - **`.github/pull_request_template.md`**: What changed, Why, Checks, Test plan.
@@ -587,6 +637,10 @@ than failing.
   shields.io with `style=flat-square`, lowercase labels except `CI`, and the CI
   badge on `branch=main` so a failing PR does not turn it red. Then install,
   quick start, configuration, development, contributing, license.
+
+None of them keeps an unfilled `__OWNER__` or `__REPO__` [placeholders]. Since
+`apply.sh` fills both in, one left behind means a file was copied from
+`template/` by hand.
 
 ## Repository profile
 

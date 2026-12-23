@@ -39,4 +39,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r "$BOILERPLATE/scripts/requirements-conventions.txt"
-      - run: python "$BOILERPLATE/scripts/check-conventions.py" .
+      - env:
+          # A checkout does not say which branch is the default one.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python "$BOILERPLATE/scripts/check-conventions.py" .

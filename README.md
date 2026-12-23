@@ -75,6 +75,11 @@ jobs:
 
 Dependabot's `github-actions` entry proposes each new tag as a PR.
 
+If the conventions check reports files your repo does not own, such as workflows
+a platform generates, list them with a reason in
+`.github/conventions-exempt.yml`. See
+[STANDARDS.md](STANDARDS.md#files-a-repo-does-not-own-conventions-exempt).
+
 ## Development
 
 See [AGENTS.md](AGENTS.md#commands).
