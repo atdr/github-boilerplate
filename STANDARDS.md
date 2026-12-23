@@ -266,6 +266,17 @@ problems in itself.
 findings, which hid the ones worth fixing. An exemption is for a file the repo
 does not own, not for a rule it would rather not follow.
 
+### Files the check cannot read [yaml]
+
+A workflow, Dependabot, pre-commit or Codecov file that does not parse as YAML,
+or whose top level is not a mapping, is a finding of its own. None of the other
+rules look inside it, and every other file is still checked.
+
+**Why:** the tool that owns the file would reject it too, often without a check
+that says so. The check used to stop with a traceback at the first such file and
+report nothing about the rest. It is not a schema check: an entry of the wrong
+type further down is passed over, and actionlint or the tool itself reports it.
+
 ## Commits, PRs and releases
 
 ### One commit type list [commit-types]

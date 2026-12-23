@@ -48,6 +48,7 @@ RULES = {
     "release-please",
     "workflow-name",
     "workflow-permissions",
+    "yaml",
 }
 EXEMPT_FILE = ".github/conventions-exempt.yml"
 
@@ -80,6 +81,36 @@ def load_yaml(path: Path):
         return yaml.safe_load(f)
 
 
+def load_mapping(path: Path, f: Findings) -> dict | None:
+    """A YAML file's top level mapping, empty for an empty file. A file that
+    does not parse, or holds something else, is reported and gives None, so the
+    caller skips it and the other files are still checked."""
+    try:
+        data = load_yaml(path)
+    # PyYAML raises a plain ValueError for an impossible date or a bad byte.
+    except (yaml.YAMLError, ValueError, RecursionError) as error:
+        f.add(path, "yaml", f"not readable as YAML: {' '.join(str(error).split())}")
+        return None
+    if data is not None and not isinstance(data, dict):
+        f.add(path, "yaml", f"the top level must be a mapping, found a {type(data).__name__}")
+        return None
+    return data or {}
+
+
+# What a key holds in someone else's file may be of any type. These read the
+# wrong one as empty, so a rule passes over it instead of crashing.
+def as_dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def dicts_in(value) -> list[dict]:
+    return [entry for entry in as_list(value) if isinstance(entry, dict)]
+
+
 def trigger_block(workflow: dict):
     # PyYAML follows YAML 1.1, where a bare `on` key parses as boolean True.
     return workflow.get("on", workflow.get(True))
@@ -90,7 +121,7 @@ def triggers(workflow: dict) -> set[str]:
     if isinstance(on, str):
         return {on}
     if isinstance(on, list):
-        return set(on)
+        return {event for event in on if isinstance(event, str)}
     if isinstance(on, dict):
         return set(on)
     return set()
@@ -629,7 +660,14 @@ def check_workflows(root: Path, f: Findings) -> None:
     if not workflows.is_dir():
         return
     for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
-        workflow = load_yaml(path) or {}
+        workflow = load_mapping(path, f)
+        if workflow is None:
+            continue
+        jobs = {
+            job_id: job
+            for job_id, job in as_dict(workflow.get("jobs")).items()
+            if isinstance(job, dict)
+        }
 
         # GitHub labels a check `<workflow name> / <job name>` and never shows
         # the filename, so the name is what maps a check back to its file.
@@ -648,7 +686,7 @@ def check_workflows(root: Path, f: Findings) -> None:
                 "set top-level permissions (contents: read, or {}) and widen them per job",
             )
 
-        for job_id, job in (workflow.get("jobs") or {}).items():
+        for job_id, job in jobs.items():
             # A job that calls a reusable workflow takes no timeout of its own;
             # the called workflow's jobs carry it.
             if "uses" in job:
@@ -666,8 +704,7 @@ def check_workflows(root: Path, f: Findings) -> None:
         # cancelled halfway can leave a tag with no package.
         if runs_on_default_branch(workflow):
             blocks = [("workflow", workflow.get("concurrency"))] + [
-                (f"job {job_id!r}", job.get("concurrency"))
-                for job_id, job in (workflow.get("jobs") or {}).items()
+                (f"job {job_id!r}", job.get("concurrency")) for job_id, job in jobs.items()
             ]
             for where, concurrency in blocks:
                 if not isinstance(concurrency, dict):
@@ -700,10 +737,10 @@ def check_workflows(root: Path, f: Findings) -> None:
         # A job that can mint a registry credential runs no dependency's
         # install scripts and no build backend: a build job packs, and the
         # publish job only publishes what it downloaded.
-        for job_id, job in (workflow.get("jobs") or {}).items():
+        for job_id, job in jobs.items():
             if not mints_credentials(job.get("permissions", workflow.get("permissions"))):
                 continue
-            for step in job.get("steps") or []:
+            for step in dicts_in(job.get("steps")):
                 command = install_or_build(str(step.get("run", "")))
                 if command:
                     f.add(
@@ -715,10 +752,10 @@ def check_workflows(root: Path, f: Findings) -> None:
                     )
 
         # A types override would split the one commit type list in two.
-        for job_id, job in (workflow.get("jobs") or {}).items():
+        for job_id, job in jobs.items():
             uses = str(job.get("uses", ""))
             if uses.endswith("/conventional.yml") or "/conventional.yml@" in uses:
-                if "types" in (job.get("with") or {}):
+                if "types" in as_dict(job.get("with")):
                     f.add(
                         path,
                         "commit-types",
@@ -740,8 +777,10 @@ def check_dependabot(root: Path, f: Findings) -> None:
             about=(".github/dependabot.yml", ".github/dependabot.yaml"),
         )
         return
-    config = load_yaml(path) or {}
-    updates = config.get("updates") or []
+    config = load_mapping(path, f)
+    if config is None:
+        return
+    updates = dicts_in(config.get("updates"))
 
     ecosystems = [u.get("package-ecosystem") for u in updates]
     if "github-actions" not in ecosystems:
@@ -755,7 +794,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
     # updates; pip would leave the lock, and so CI and the release, unchanged.
     # The entry has to cover the root, where the lock is, not some other folder.
     def covers_root(update: dict) -> bool:
-        folders = update.get("directories") or [update.get("directory")]
+        folders = as_list(update.get("directories")) or [update.get("directory")]
         return any(str(folder).rstrip("/") == "" for folder in folders if folder)
 
     uv_at_root = any(u.get("package-ecosystem") == "uv" and covers_root(u) for u in updates)
@@ -769,7 +808,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
 
     for update in updates:
         ecosystem = update.get("package-ecosystem")
-        message = update.get("commit-message") or {}
+        message = as_dict(update.get("commit-message"))
         if "prefix" not in message:
             f.add(
                 path,
@@ -777,7 +816,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
                 f"{ecosystem}: set commit-message.prefix so release-please "
                 "treats the bump deliberately",
             )
-        if ecosystem in {"npm", "pip", "uv"}:
+        if ecosystem in ("npm", "pip", "uv"):
             dev = str(message.get("prefix-development", ""))
             if not dev.startswith("chore"):
                 f.add(
@@ -788,8 +827,8 @@ def check_dependabot(root: Path, f: Findings) -> None:
                 )
         # A security-updates group once filtered a high advisory out of its own
         # job and still reported success. Advisories stay ungrouped.
-        for name, group in (update.get("groups") or {}).items():
-            if (group or {}).get("applies-to") == "security-updates":
+        for name, group in as_dict(update.get("groups")).items():
+            if as_dict(group).get("applies-to") == "security-updates":
                 f.add(
                     path,
                     "dependabot-security-group",
@@ -891,12 +930,12 @@ def check_commit_types(root: Path, f: Findings) -> None:
 
     path = root / ".pre-commit-config.yaml"
     if path.is_file():
-        config = load_yaml(path) or {}
-        for repo in config.get("repos") or []:
-            for hook in repo.get("hooks") or []:
+        config = load_mapping(path, f) or {}
+        for repo in dicts_in(config.get("repos")):
+            for hook in dicts_in(repo.get("hooks")):
                 if hook.get("id") != "conventional-pre-commit":
                     continue
-                args = [a for a in hook.get("args") or [] if not a.startswith("-")]
+                args = [a for a in map(str, as_list(hook.get("args"))) if not a.startswith("-")]
                 if sorted(args) != sorted(COMMIT_TYPES):
                     f.add(
                         path,
@@ -925,9 +964,12 @@ def check_codecov(root: Path, f: Findings) -> None:
     # passes, so a PR adding untested lines shows green and only Codecov's
     # comment says otherwise. They still cannot block a merge, because the
     # ruleset requires the gates and nothing else.
-    status = ((load_yaml(path) or {}).get("coverage") or {}).get("status") or {}
+    config = load_mapping(path, f)
+    if config is None:
+        return
+    status = as_dict(as_dict(config.get("coverage")).get("status"))
     for kind in ("project", "patch"):
-        default = (status.get(kind) or {}).get("default")
+        default = as_dict(status.get(kind)).get("default")
         if not isinstance(default, dict):
             f.add(path, "codecov", f"coverage.status.{kind}.default must be set")
             continue
@@ -938,8 +980,8 @@ def check_codecov(root: Path, f: Findings) -> None:
                 f"coverage.status.{kind}.default.informational must not be true: "
                 "the status has to be able to fail to say anything",
             )
-    project = (status.get("project") or {}).get("default") or {}
-    if isinstance(project, dict) and project.get("threshold") in (None, ""):
+    project = as_dict(as_dict(status.get("project")).get("default"))
+    if project.get("threshold") in (None, ""):
         f.add(
             path,
             "codecov",
