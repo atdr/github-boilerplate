@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.0](https://github.com/atdr/github-boilerplate/compare/v1.6.0...v1.7.0) (2026-12-23)
+
+
+### Features
+
+* **configure:** report main ruleset and security feature drift in --diff ([#124](https://github.com/atdr/github-boilerplate/issues/124)) ([3ea930b](https://github.com/atdr/github-boilerplate/commit/3ea930b90352e7fbaa0904df75476e3dbf36f91d))
+* **conventions:** let a repo exempt files it does not own, and relax four literal rules ([#122](https://github.com/atdr/github-boilerplate/issues/122)) ([5575916](https://github.com/atdr/github-boilerplate/commit/557591613e624bd1eaf10b0017855ae22c12bc55))
+* **scripts:** report how a repo's copies differ from the template it pins ([#123](https://github.com/atdr/github-boilerplate/issues/123)) ([0125072](https://github.com/atdr/github-boilerplate/commit/01250728e51b00211234dbdf80d1ccf1d8bf8205))
+
 ## [1.6.0](https://github.com/atdr/github-boilerplate/compare/v1.5.0...v1.6.0) (2026-12-21)
 
 
