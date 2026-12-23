@@ -176,6 +176,12 @@ def test_a_missing_ruleset_and_others_of_the_same_name(fake):
     assert not any("rulesets/900" in call for call in fake.calls)
 
 
+NO_CODEQL_SEEN = (
+    "  codeql default setup: not-configured (no CodeQL workflow found here; if one in another"
+    " repo scans this one, --apply would stop it) -> configured"
+)
+
+
 def test_each_security_feature_switched_off_is_named(bare):
     bare.state["security"].update(
         vulnerability_alerts=False,
@@ -192,7 +198,7 @@ def test_each_security_feature_switched_off_is_named(bare):
         "  secret_scanning: disabled -> enabled",
         "  secret_scanning_push_protection: unreadable without admin access -> enabled",
         "  private vulnerability reporting: disabled -> enabled",
-        "  codeql default setup: not-configured -> configured",
+        NO_CODEQL_SEEN,
     ]
 
 
@@ -211,7 +217,7 @@ def test_states_between_on_and_off_are_named(bare):
         "analyze@", "upload-sarif@"
     )
     bare.state["security"].update(security_updates_paused=False)
-    assert reported(bare) == ["  codeql default setup: not-configured -> configured"]
+    assert reported(bare) == [NO_CODEQL_SEEN]
     bare.state["security"]["code_scanning"] = "updating"
     assert reported(bare) == ["  codeql default setup: updating -> configured"]
 

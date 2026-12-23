@@ -530,7 +530,8 @@ a rule the file does not have is reported.
 
 **CodeQL runs from default setup, not a workflow.** GitHub reports a repo with
 its own CodeQL workflow (advanced setup) as `not-configured`, the same as one
-with no scanning, so `--diff` reports drift and names the workflow. Know what
+with no scanning, so `--diff` reports drift and names the workflow, or says that
+it found none, since it cannot see one called from another repo. Know what
 `--apply` does there before running it: default setup disables that workflow and
 blocks its uploads. A repo that needs advanced setup is not covered by these
 settings.

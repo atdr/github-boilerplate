@@ -165,9 +165,14 @@ security_drift() {
 		security_unreadable "CodeQL default setup"
 	live=$(jq -r '.state // error("no state in GitHub\u0027s answer")' "$security_file") || exit 1
 	# GitHub gives advanced setup, a CodeQL workflow of the repo's own, no
-	# state of its own. Named because default setup disables that workflow.
-	if [ "$live" = not-configured ] && [ -n "$codeql_workflows" ]; then
-		live="$live, and --apply would disable the repo's own CodeQL workflow (${codeql_workflows# })"
+	# state of its own. Named because default setup disables that workflow. One
+	# this cannot find, called from another repo say, would stop working too.
+	if [ "$live" = not-configured ]; then
+		if [ -n "$codeql_workflows" ]; then
+			live="$live, and --apply would disable the repo's own CodeQL workflow (${codeql_workflows# })"
+		else
+			live="$live (no CodeQL workflow found here; if one in another repo scans this one, --apply would stop it)"
+		fi
 	fi
 	security_line "codeql default setup" "$live" configured
 }
