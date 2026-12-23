@@ -43,7 +43,8 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
   branch ruleset, the release tag ruleset and the Actions policy that lets
   `auto-merge.yml` run on `pull_request_target`. `configure.sh` sends them,
   requiring each gate only where the repo has the workflow that reports it
-  (`scripts/ruleset.jq`); `--diff` reports drift from them.
+  (`scripts/ruleset.jq`); `--diff` reports drift from all of them, comparing the
+  main ruleset only on the parameters we set (`scripts/ruleset-drift.jq`).
 
 ## Conventions
 

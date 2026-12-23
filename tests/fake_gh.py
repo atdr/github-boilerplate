@@ -103,6 +103,8 @@ def new_repository_state() -> dict:
         "security": {
             "vulnerability_alerts": False,
             "automated_security_fixes": False,
+            # Set by Dependabot itself, after 90 days of PRs nobody touched.
+            "security_updates_paused": False,
             "private_vulnerability_reporting": False,
             "code_scanning": "not-configured",
         },
@@ -467,9 +469,11 @@ class Server:
         self.security["vulnerability_alerts"] = True
 
     def get_automated_fixes(self):
-        if not self.security["vulnerability_alerts"]:
-            not_found()
-        return {"enabled": self.security["automated_security_fixes"], "paused": False}
+        return {
+            "enabled": self.security["vulnerability_alerts"]
+            and self.security["automated_security_fixes"],
+            "paused": self.security["security_updates_paused"],
+        }
 
     def put_automated_fixes(self):
         self.security["automated_security_fixes"] = True

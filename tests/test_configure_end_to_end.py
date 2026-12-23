@@ -339,33 +339,6 @@ def gh(repo: FakeRepo, *args: str) -> subprocess.CompletedProcess:
     )
 
 
-# configure.sh writes these but --diff does not read them back yet, so their
-# shapes (as GitHub's REST API answers) are pinned here.
-def test_the_fake_reads_back_what_configure_writes(tmp_path):
-    repo = FakeRepo(tmp_path, gates=("checks",))
-
-    def read(path: str) -> dict:
-        result = gh(repo, "api", f"{BASE}/{path}")
-        assert result.returncode == 0, result.stderr
-        return json.loads(result.stdout)
-
-    main = read("rulesets/1")
-    assert main["current_user_can_bypass"] == "never" and main["source"] == SLUG
-    sent = tracked_main_ruleset(("checks",))
-    pull_request = next(r for r in main["rules"] if r["type"] == "pull_request")["parameters"]
-    assert pull_request["required_reviewers"] == []
-    assert main["rules"] != sent["rules"], "GitHub adds parameters nobody sent"
-    assert read("automated-security-fixes") == {"enabled": True, "paused": False}
-    assert read("private-vulnerability-reporting") == {"enabled": True}
-    assert read("code-scanning/default-setup")["state"] == "configured"
-    # On answers 204 with no body, off answers 404.
-    assert gh(repo, "api", f"{BASE}/vulnerability-alerts").stdout == ""
-    repo.state["security"]["vulnerability_alerts"] = False
-    off = gh(repo, "api", f"{BASE}/vulnerability-alerts")
-    assert off.returncode == 1
-    assert "Vulnerability alerts are disabled. (HTTP 404)" in off.stderr
-
-
 @pytest.mark.parametrize(
     "args",
     [

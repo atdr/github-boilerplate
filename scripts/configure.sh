@@ -16,12 +16,16 @@
 # each has its value. This script only sends them.
 #
 # Prints what it would change, and changes nothing, unless --apply is given.
-# --diff compares the repo's live merge and Actions settings with settings/,
-# reports classic branch protection, which the ruleset does not replace,
-# checks the release tag ruleset and the auto-merge Actions policy in a public
-# repo, and checks the branch policy of each publishing environment the
-# workflows name. In a public repo it then
-# notes each part of the repository profile that is missing, without failing.
+# --diff compares what is live with what --apply would send: the merge and
+# Actions settings, Dependabot alerts and security updates, and the branch
+# policy of each publishing environment the workflows name. In a public repo
+# also the main ruleset (scripts/ruleset-drift.jq says what counts), the
+# release tag ruleset, the auto-merge Actions policy, secret scanning, push
+# protection, private vulnerability reporting and CodeQL default setup. It
+# reports classic branch protection too, which the ruleset does not replace.
+# Any drift exits 1, and a read that fails aborts, since it says nothing about
+# the setting. In a public repo it then notes each part of the repository
+# profile that is missing, without failing.
 # Actions may open PRs only in a repo whose workflows run release-please.
 # Needs an authenticated gh. Written for bash 3.2 (macOS's stock /bin/bash).
 
@@ -51,15 +55,126 @@ drift() {
 		| "  \(.key): \($live[.key]) -> \(.value)"'
 }
 
-# The release tag ruleset's id, found by its name in settings/ruleset-tags.json;
-# empty where the repo has none.
-tag_ruleset_id() {
-	local name
-	name=$(jq -r .name "$settings/ruleset-tags.json")
+# The id of the repo's ruleset of this name, one line each should several share
+# it; empty where the repo has none.
+ruleset_ids() {
 	# includes_parents=false: an organization ruleset of the same name is
 	# listed too by default, and can't be updated through the repo.
 	gh api --paginate "repos/$repo/rulesets?includes_parents=false" \
-		--jq ".[] | select(.name == \"$name\") | .id"
+		--jq ".[] | select(.name == \"$1\") | .id"
+}
+
+# The release tag ruleset's id, found by its name in settings/ruleset-tags.json.
+tag_ruleset_id() {
+	ruleset_ids "$(jq -r .name "$settings/ruleset-tags.json")"
+}
+
+# Where the main ruleset differs from $main_ruleset, which --apply would send,
+# as `key: live -> tracked` lines, or one line where it is missing. Should two
+# share the name, that is drift in itself, since GitHub enforces both, and the
+# first is compared. `|| return` as in tag_ruleset_drift.
+main_ruleset_drift() {
+	local ids count
+	ids=$(ruleset_ids main) || return
+	if [ -z "$ids" ]; then
+		echo "  ruleset main: missing -> $(required_checks)"
+		return
+	fi
+	count=$(printf '%s\n' "$ids" | wc -l | tr -d ' ')
+	[ "$count" -eq 1 ] || echo "  ruleset main: $count rulesets of that name -> 1"
+	gh api "repos/$repo/rulesets/${ids%%$'\n'*}" |
+		jq -r --argjson want "$main_ruleset" -f "$here/scripts/ruleset-drift.jq"
+}
+
+# What the main ruleset requires, from $gates.
+required_checks() {
+	if [ -n "$gates" ]; then
+		echo "requires: $(printf '%s' "$gates" | paste -sd, - | sed 's/,/, /g')"
+	else
+		echo "requires no status checks: no workflow reports a gate"
+	fi
+}
+
+# Stops where a security feature could not be read. GitHub answers 404 or 403
+# to a caller without admin access, so neither is ever taken for off by itself.
+security_unreadable() {
+	echo "could not read $repo's $1 (it needs admin access; without it GitHub answers 404 or 403):" >&2
+	cat "$api_error" >&2
+	exit 1
+}
+
+# Prints a security feature's line unless its live state is the tracked one.
+security_line() {
+	[ "$2" = "$3" ] || echo "  $1: $2 -> $3"
+}
+
+# "enabled" or "disabled" from the `enabled` flag in $security_file, and
+# "paused" where Dependabot has paused itself. An answer without the flag fails.
+enabled_state() {
+	jq -r 'if (.enabled | type) != "boolean" then error("no enabled flag in GitHub\u0027s answer")
+		elif .enabled and .paused == true then "paused"
+		elif .enabled then "enabled" else "disabled" end' "$security_file"
+}
+
+# Each security feature --apply switches on whose live state is anything else,
+# as `feature: live -> tracked` lines. The two Dependabot ones in every repo,
+# the rest only in a public one. Any answer but the one that means off aborts:
+# called in $(...), where the exit ends the substitution with an error and
+# set -e then stops the script.
+security_drift() {
+	local live
+	# On answers 204 and off 404. Only the message tells off from no access,
+	# which answers "Not Found".
+	live=enabled
+	if ! gh api "repos/$repo/vulnerability-alerts" --silent 2>"$api_error"; then
+		grep 'Vulnerability alerts are disabled.*HTTP 404' "$api_error" >/dev/null ||
+			security_unreadable "Dependabot alerts"
+		live=disabled
+	fi
+	security_line "dependabot alerts" "$live" enabled
+	if gh api "repos/$repo/automated-security-fixes" >"$security_file" 2>"$api_error"; then
+		live=$(enabled_state) || exit 1
+	elif grep 'HTTP 404' "$api_error" >/dev/null; then
+		# Documented as off, and the read above has just shown admin access.
+		live=disabled
+	else
+		security_unreadable "Dependabot security updates"
+	fi
+	# Paused after 90 days with a Dependabot PR nobody touched. They stay
+	# enabled, so --apply may not wake them.
+	[ "$live" != paused ] ||
+		live="paused by Dependabot until someone merges or closes one of its PRs"
+	security_line "dependabot security updates" "$live" enabled
+	[ "$visibility" = public ] || return 0
+
+	gh api "repos/$repo" >"$security_file" 2>"$api_error" ||
+		security_unreadable "secret scanning settings"
+	jq -r --slurpfile want "$settings/security-public.json" '
+		(.security_and_analysis // {}) as $live
+		| $want[0].security_and_analysis | to_entries[]
+		| ($live[.key].status // "unreadable without admin access") as $status
+		| select($status != .value.status)
+		| "  \(.key): \($status) -> \(.value.status)"' "$security_file" || exit 1
+
+	gh api "repos/$repo/private-vulnerability-reporting" >"$security_file" 2>"$api_error" ||
+		security_unreadable "private vulnerability reporting"
+	live=$(enabled_state) || exit 1
+	security_line "private vulnerability reporting" "$live" enabled
+
+	gh api "repos/$repo/code-scanning/default-setup" >"$security_file" 2>"$api_error" ||
+		security_unreadable "CodeQL default setup"
+	live=$(jq -r '.state // error("no state in GitHub\u0027s answer")' "$security_file") || exit 1
+	# GitHub gives advanced setup, a CodeQL workflow of the repo's own, no
+	# state of its own. Named because default setup disables that workflow. One
+	# this cannot find, called from another repo say, would stop working too.
+	if [ "$live" = not-configured ]; then
+		if [ -n "$codeql_workflows" ]; then
+			live="$live, and --apply would disable the repo's own CodeQL workflow (${codeql_workflows# })"
+		else
+			live="$live (no CodeQL workflow found here; if one in another repo scans this one, --apply would stop it)"
+		fi
+	fi
+	security_line "codeql default setup" "$live" configured
 }
 
 # Where the tag ruleset differs from settings/ruleset-tags.json, as
@@ -163,8 +278,9 @@ api_error=$(mktemp)
 protection=$(mktemp)
 environment_file=$(mktemp)
 policies_file=$(mktemp)
+security_file=$(mktemp)
 trap 'rm -f "$workflow_settings" "$repository_settings" "$api_error" "$protection" \
-	"$environment_file" "$policies_file"' EXIT
+	"$environment_file" "$policies_file" "$security_file"' EXIT
 # Read first: a private repo gets no ruleset, so its gates are never used.
 visibility=$(gh api "repos/$repo" --jq .visibility)
 # Only a 404 means the repo has no workflows folder. gh prints that error body
@@ -178,6 +294,7 @@ if ! workflows=$(gh api "repos/$repo/contents/.github/workflows" --jq '.[].path'
 		exit 1
 	fi
 fi
+codeql_workflows=
 for path in $workflows; do
 	if ! content=$(gh api "repos/$repo/contents/$path" --jq .content); then
 		echo "could not read $path in $repo" >&2
@@ -241,6 +358,10 @@ $triggers
 		esac
 		;;
 	esac
+	if printf '%s\n' "$decoded" |
+		grep -E "^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[\"']?github/codeql-action/analyze@" >/dev/null; then
+		codeql_workflows="$codeql_workflows $path"
+	fi
 	all_workflows="${all_workflows:-}$decoded
 "
 done
@@ -314,6 +435,22 @@ if [ "$visibility" = public ]; then
 		needs_auto_merge_policy=true
 	fi
 fi
+
+# The main ruleset for this repo, which --apply sends and --diff compares. The
+# Copilot review rule only where the Copilot auto-merge pilot runs
+# (scripts/ruleset.jq).
+copilot_review=false
+case "
+$workflows
+" in
+*"
+.github/workflows/copilot-auto-merge.yml
+"*) copilot_review=true ;;
+esac
+main_ruleset=$(jq -c --arg gates "$gates" --arg admin_bypass "$admin_bypass" \
+	--arg copilot_review "$copilot_review" \
+	-f "$here/scripts/ruleset.jq" "$settings/ruleset-main.json")
+
 jq --argjson auto_merge "$auto_merge" '. + {allow_auto_merge: $auto_merge}' \
 	"$settings/repository.json" >"$repository_settings"
 
@@ -492,10 +629,12 @@ if [ "$mode" = --diff ]; then
 	if has_classic_protection; then
 		classic="  classic branch protection on $default_branch ($(protection_summary)) -> none, the ruleset replaces it"
 	fi
-	# Like the main ruleset, only in a public repo: GitHub Free has no
-	# rulesets for private ones.
+	security=$(security_drift)
+	# Only in a public repo: GitHub Free has no rulesets for private ones.
+	main=
 	tags=
 	if [ "$visibility" = public ]; then
+		main=$(main_ruleset_drift)
 		tags=$(tag_ruleset_drift)
 	fi
 	policy=
@@ -513,11 +652,13 @@ if [ "$mode" = --diff ]; then
 	if names_environment npm-prerelease; then
 		check_environment npm-prerelease any
 	fi
-	if [ -n "$repository$workflow$classic$tags$policy$environment_drift" ]; then
+	if [ -n "$repository$workflow$security$classic$main$tags$policy$environment_drift" ]; then
 		echo "$repo differs from settings/ (live -> tracked):"
 		[ -z "$repository" ] || echo "$repository"
 		[ -z "$workflow" ] || echo "$workflow"
+		[ -z "$security" ] || echo "$security"
 		[ -z "$classic" ] || echo "$classic"
+		[ -z "$main" ] || echo "$main"
 		[ -z "$tags" ] || echo "$tags"
 		[ -z "$policy" ] || echo "$policy"
 		[ -z "$environment_drift" ] || printf '%s' "$environment_drift"
@@ -593,24 +734,7 @@ if [ "$visibility" = public ]; then
 	run gh api -X PATCH "repos/$repo/code-scanning/default-setup" --silent \
 		-f state=configured
 
-	# The Copilot review rule only where the Copilot auto-merge pilot runs
-	# (scripts/ruleset.jq).
-	copilot_review=false
-	case "
-$workflows
-" in
-	*"
-.github/workflows/copilot-auto-merge.yml
-"*) copilot_review=true ;;
-	esac
-	ruleset=$(jq -c --arg gates "$gates" --arg admin_bypass "$admin_bypass" \
-		--arg copilot_review "$copilot_review" \
-		-f "$here/scripts/ruleset.jq" "$settings/ruleset-main.json")
-	if [ -n "$gates" ]; then
-		echo "requires: $(printf '%s' "$gates" | paste -sd, - | sed 's/,/, /g')"
-	else
-		echo "requires no status checks: no workflow reports a gate"
-	fi
+	required_checks
 	for file in $gateless; do
 		echo "not required: no job in $file reports \"${file%.yml} gate\""
 	done
@@ -620,12 +744,11 @@ $workflows
 	if [ "$copilot_review" = true ]; then
 		echo "requests a Copilot review on every push: the repo has copilot-auto-merge.yml"
 	fi
-	existing=$(gh api --paginate "repos/$repo/rulesets?includes_parents=false" \
-		--jq '.[] | select(.name == "main") | .id')
+	existing=$(ruleset_ids main)
 	if [ -n "$existing" ]; then
-		run gh api -X PUT "repos/$repo/rulesets/$existing" --silent --input - <<<"$ruleset"
+		run gh api -X PUT "repos/$repo/rulesets/$existing" --silent --input - <<<"$main_ruleset"
 	else
-		run gh api -X POST "repos/$repo/rulesets" --silent --input - <<<"$ruleset"
+		run gh api -X POST "repos/$repo/rulesets" --silent --input - <<<"$main_ruleset"
 	fi
 	# Release tags: no one may move or delete a v*.*.* tag once it exists.
 	# Creating one stays open, since release-please creates it with
