@@ -123,6 +123,17 @@ another action or a called workflow does. It ignores `if:`, so a workflow on
 both events is judged as if every step ran on both: split it. `workflow_run` has
 the same danger and is not checked.
 
+### Status functions only in `if:` [status-functions]
+
+`always()`, `cancelled()`, `success()` and `failure()` are used only in a job's
+`if:` or a step's `if:`. To use the outcome anywhere else, read `job.status`,
+`needs.<job>.result` or `steps.<id>.outcome`.
+
+**Why:** in any other expression (an `env:` value, a `with:` input, a `run:`
+script) GitHub rejects the whole file. No job starts, so no check reports, and
+the file still parses as YAML. The words themselves are free outside `${{ }}`
+and in an expression's quoted strings.
+
 ### Concurrency [concurrency]
 
 - **CI:** cancel superseded runs on pull requests only:

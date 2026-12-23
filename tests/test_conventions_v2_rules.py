@@ -428,3 +428,56 @@ def test_follows_a_ref_through_the_environment(tmp_path):
 )
 def test_allows_what_leaves_the_pull_request_alone(tmp_path, step):
     assert target_findings(tmp_path, step) == []
+
+
+# --- status-functions -------------------------------------------------------------
+
+
+def status_findings(root: Path, text: str) -> list[str]:
+    write(root, ".github/workflows/w.yml", text)
+    return found(root, "status-functions")
+
+
+@pytest.mark.parametrize(
+    "text, where",
+    [
+        ("env: {A: '${{ always() }}'}", "env.A"),
+        ("run-name: ${{ success() && 'a' || 'b' }}", "run-name"),
+        (
+            "concurrency: {cancel-in-progress: '${{ !cancelled() }}'}",
+            "concurrency.cancel-in-progress",
+        ),
+        ("jobs: {a: {env: {if: '${{ always() }}'}}}", "jobs.a.env.if"),
+        ("jobs: {a: {with: {if: '${{ always() }}'}}}", "jobs.a.with.if"),
+        ("jobs: {a: {name: 'x ${{ failure() }}'}}", "jobs.a.name"),
+        ("jobs: {a: {outputs: {o: '${{ failure() }}'}}}", "jobs.a.outputs.o"),
+        ("jobs: {a: {continue-on-error: '${{ failure() }}'}}", "jobs.a.continue-on-error"),
+        ("jobs: {a: {steps: [{}, {run: 'x ${{ ALWAYS ( ) }}'}]}}", "jobs.a.steps.1.run"),
+        ("jobs: {a: {steps: [{with: {if: '${{ always() }}'}}]}}", "jobs.a.steps.0.with.if"),
+        ("jobs: {a: {steps: [{run: \"${{ 'it''s }}' && always() }}\"}]}}", "jobs.a.steps.0.run"),
+        ("if: ${{ always() }}", "if"),
+    ],
+)
+def test_catches_a_status_function_outside_if(tmp_path, text, where):
+    (finding,) = status_findings(tmp_path, text + "\n")
+    assert f": {where} calls " in finding
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "jobs: {a: {if: always()}, b: {if: '${{ !cancelled() }}'}}",
+        "jobs: {a: {steps: [{if: failure()}, {if: '${{ success() || failure() }}'}]}}",
+        "jobs: {a: {steps: [{run: 'success() { :; }; success (); ${{ github.ref }} always()'}]}}",
+        "jobs: {a: {name: always() runs}} # ${{ always() }}",
+        "env: {A: \"${{ 'always()' }}\", B: \"${{ format('it''s always() {0}', 1) }}\"}",
+        "env: {A: '${{ job.status }}', B: '${{ steps.failure.outputs.success }}'}",
+        "jobs: {a: &a {if: always(), env: {A: b}}, b: *a}",
+    ],
+)
+def test_allows_status_functions_in_if_and_their_names_anywhere(tmp_path, text):
+    assert status_findings(tmp_path, text + "\n") == []
+
+
+def test_an_anchor_that_holds_itself_ends(tmp_path):
+    assert len(status_findings(tmp_path, "env: &e {A: *e, B: '${{ always() }}'}\n")) == 1

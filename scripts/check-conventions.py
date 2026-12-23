@@ -49,6 +49,7 @@ RULES = {
     "publish-build",
     "pull-request-target",
     "release-please",
+    "status-functions",
     "workflow-name",
     "workflow-permissions",
     "yaml",
@@ -832,6 +833,31 @@ def check_pull_request_target(path: Path, workflow: dict, jobs: dict, f: Finding
                 )
 
 
+STATUS_FUNCTION = re.compile(r"(?<![\w.-])(always|cancelled|success|failure)\s*\(", re.I)
+
+
+def status_functions(node, where: tuple = (), seen: set | None = None):
+    """Each (place, function) where an expression calls a status function that
+    GitHub does not allow there. Only jobs.<id>.if and jobs.<id>.steps[].if
+    allow one: an env variable or an input called `if` is not such a place."""
+    seen = set() if seen is None else seen
+    if isinstance(node, str):
+        for expression in EXPRESSION.finditer(node):
+            call = STATUS_FUNCTION.search(re.sub(r"'[^']*'", "''", expression[1]))
+            if call:
+                yield ".".join(map(str, where)), call[1]
+        return
+    # An anchor may be used many times over, or hold itself.
+    if not isinstance(node, (dict, list)) or id(node) in seen:
+        return
+    seen.add(id(node))
+    is_job = len(where) == 2 and where[0] == "jobs"
+    is_step = len(where) == 4 and where[0] == "jobs" and where[2] == "steps"
+    for key, value in node.items() if isinstance(node, dict) else enumerate(node):
+        if not (key == "if" and (is_job or is_step)):
+            yield from status_functions(value, (*where, key), seen)
+
+
 def check_workflows(root: Path, f: Findings) -> None:
     workflows = root / ".github" / "workflows"
     if not workflows.is_dir():
@@ -937,6 +963,14 @@ def check_workflows(root: Path, f: Findings) -> None:
         check_gate(path, {str(job_id): job for job_id, job in jobs.items()}, f)
 
         check_pull_request_target(path, workflow, jobs, f)
+
+        for where, function in status_functions(workflow):
+            f.add(
+                path,
+                "status-functions",
+                f"{where} calls {function}(), which GitHub allows only in a job's or step's if: "
+                "it rejects the whole file, so no job starts and no check reports",
+            )
 
         # A types override would split the one commit type list in two.
         for job_id, job in jobs.items():
