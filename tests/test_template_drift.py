@@ -236,6 +236,55 @@ def test_mixed_pins_use_the_oldest_and_say_so(boilerplate):
     assert "checks.yml@v1.10.0, other.yml@v1.1.0, third.yml@main" in result.stdout
 
 
+def commit(root: Path, files: dict[str, str]) -> str:
+    write(root, files)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "between releases")
+    return git(root, "rev-parse", "HEAD")
+
+
+def test_commit_pins_of_one_version_use_the_one_the_others_contain(boilerplate):
+    # Several, so that the first by SHA is hardly ever the oldest as well.
+    settings = "template/core/settings.txt"
+    pinned = [commit(boilerplate, {settings: f"change {n}\n"}) for n in range(8)]
+    repo = copy_at(boilerplate, pinned[0])
+    for n, sha in enumerate(reversed(pinned)):
+        pin(repo, sha, f"caller-{n}.yml")
+    pin(repo, pinned[-1])
+    result = drift(boilerplate, str(repo))
+    assert result.returncode == CLEAN, result.stdout + result.stderr
+    assert f"compared at {pinned[0][:7]}" in result.stdout
+    assert rows(result)["settings.txt"] == "copy"
+
+
+def test_commit_pins_on_separate_branches_ask_which(boilerplate):
+    one = commit(boilerplate, {"one.txt": "1\n"})
+    git(boilerplate, "checkout", "-q", "-b", "side", "HEAD~1")
+    two = commit(boilerplate, {"two.txt": "2\n"})
+    repo = copy_at(boilerplate, "v1.10.0")
+    pin(repo, one)
+    pin(repo, two, "other.yml")
+    result = drift(boilerplate, str(repo))
+    assert result.returncode == FAILED
+    assert one in result.stderr and two in result.stderr and "--at" in result.stderr
+    assert drift(boilerplate, str(repo), "--at", "v1.10.0").returncode == CLEAN
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "git@github.com:example/widget.git",
+        "ssh://git@github.com/example/widget",
+        "ssh://git@ssh.github.com:443/example/widget.git",
+    ],
+)
+def test_reads_the_owner_and_repo_from_any_form_of_remote(boilerplate, url):
+    repo = copy_at(boilerplate, "v1.10.0")
+    git(repo, "remote", "set-url", "origin", url)
+    result = drift(boilerplate, str(repo))
+    assert result.stdout.startswith("example/widget: "), result.stderr
+
+
 def test_a_repo_following_main_is_compared_with_the_checkout(boilerplate):
     repo = copy_at(boilerplate, "v1.10.0")
     pin(repo, "main")

@@ -75,7 +75,7 @@ work=$(mktemp -d)
 if [ -d "$source" ]; then
 	target=$(cd "$source" && pwd)
 	slug=$(git -C "$target" remote get-url origin 2>/dev/null |
-		sed -nE 's#^.*github\.com[:/]([^/]+/[^/]+)/?$#\1#p' | sed 's#\.git$##') || true
+		sed -nE 's#^.*github\.com(:[0-9]+/|[:/])([^/]+/[^/]+)/?$#\2#p' | sed 's#\.git$##') || true
 	# apply.sh would guess from the directory name, and a wrong guess shows up
 	# as a difference in every file that holds a placeholder.
 	[ -n "$slug" ] || fail "$target has no GitHub origin remote, so the template's owner and repo cannot be filled in"
@@ -146,7 +146,21 @@ else
 			unversioned="$unversioned $file@$ref"
 		fi
 	done <<<"$calls"
-	base=$(sort -t. -k1,1n -k2,2n -k3,3n <<<"$versions" | awk 'NF { print $2; exit }')
+	# Commits between two releases share a version, so the oldest of those is the
+	# one the others contain.
+	lowest=$(sort -t. -k1,1n -k2,2n -k3,3n <<<"$versions" |
+		awk 'NF { if (first == "") first = $1; if ($1 == first && !seen[$2]++) print $2 }')
+	for commit in $lowest; do
+		base=$commit
+		for other in $lowest; do
+			git -C "$here" merge-base --is-ancestor "$commit" "$other" || base=
+		done
+		[ -z "$base" ] || break
+	done
+	if [ -n "$lowest" ] && [ -z "$base" ]; then
+		fail "$slug pins commits on separate branches, so none is the oldest:" "$lowest" \
+			"Name the one to compare with using --at."
+	fi
 	if [ "$(awk '{ print $3 }' <<<"$calls" | sort -u | grep -c .)" -gt 1 ]; then
 		notes+=("The pins are not all the same:$(awk '{ printf "%s %s@%s", (NR > 1 ? "," : ""), $1, substr($3, 1, 12) }' <<<"$calls").")
 		[ -z "$base" ] || notes+=("The oldest pinned release is used, so that no later template change is missed.")
