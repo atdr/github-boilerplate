@@ -1,23 +1,17 @@
 """configure.sh checks and enforces the publishing environments' branch policy.
 
-Run against a fake gh that keeps the repo's environments in a JSON file, so an
---apply is visible to the --diff that follows it.
+Run against the fake gh in fake_gh.py, so an --apply is visible to the --diff
+that follows it. The repo is public with no gate, its other settings in step.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import shutil
-import subprocess
-import sys
-from pathlib import Path
+import copy
 
 import pytest
+from fake_gh import FakeRepo
 
-ROOT = Path(__file__).resolve().parent.parent
-SETTINGS = ROOT / "settings"
-
+PUBLISH = ".github/workflows/publish.yml"
 WORKFLOW = (
     "jobs:\n"
     "  release:\n"
@@ -28,109 +22,6 @@ WORKFLOW = (
     "  python:\n"
     "    environment: pypi\n"
 )
-
-# Answers the read calls configure.sh makes, as a public repo with no gate, no
-# classic protection and no main ruleset, whose merge, Actions and release tag
-# settings match settings/. Environments live in $FAKE/state.json; every call is logged.
-FAKE_GH = r"""#!{python}
-import base64, json, os, subprocess, sys
-
-fake = os.environ["FAKE"]
-args = sys.argv[2:]
-with open(os.path.join(fake, "calls"), "a") as log:
-    log.write(" ".join(sys.argv[1:]) + "\n")
-method, jq, endpoint, fields, body_from = "GET", None, None, {{}}, None
-i = 0
-while i < len(args):
-    a = args[i]
-    if a == "-X":
-        method = args[i + 1]; i += 1
-    elif a == "--jq":
-        jq = args[i + 1]; i += 1
-    elif a == "-f":
-        k, v = args[i + 1].split("=", 1); fields[k] = v; i += 1
-    elif a == "--input":
-        body_from = args[i + 1]; i += 1
-    elif not a.startswith("-") and endpoint is None:
-        endpoint = a
-    i += 1
-state_path = os.path.join(fake, "state.json")
-state = json.load(open(state_path))
-envs = state["environments"]
-base = "repos/example/repo"
-
-def not_found():
-    print('{{"message":"Not Found","status":"404"}}')
-    sys.stderr.write("gh: Not Found (HTTP 404)\n")
-    sys.exit(1)
-
-def save():
-    json.dump(state, open(state_path, "w"))
-
-def out(value):
-    text = json.dumps(value)
-    if jq is not None:
-        text = subprocess.run(["jq", "-r", jq], input=text, text=True,
-                              capture_output=True, check=True).stdout
-        sys.stdout.write(text)
-    else:
-        print(text)
-
-rest = endpoint[len(base):] if endpoint.startswith(base) else None
-parts = rest.strip("/").split("/") if rest else []
-if method == "GET" and rest == "":
-    repo = json.load(open({repository!r}))
-    repo.update(visibility="public", default_branch="main", allow_auto_merge=False)
-    out(repo)
-elif method == "GET" and rest == "/contents/.github/workflows":
-    out([{{"path": ".github/workflows/publish.yml"}}])
-elif method == "GET" and rest == "/contents/.github/workflows/publish.yml":
-    out({{"content": base64.b64encode(open(os.path.join(fake, "publish.yml"), "rb").read()).decode()}})
-elif method == "GET" and rest == "/actions/permissions/workflow":
-    out(json.load(open({workflow!r})))
-elif method == "GET" and rest == "/rulesets?includes_parents=false":
-    out([{{"id": 1, "name": "release tags"}}])
-elif method == "GET" and rest == "/rulesets/1":
-    out(dict(json.load(open({tags!r})), id=1))
-elif parts[:1] == ["environments"]:
-    name = parts[1]
-    env = envs.get(name)
-    if len(parts) == 2 and method == "GET":
-        if env is None:
-            not_found()
-        out({{"name": name, "deployment_branch_policy": env["policy"]}})
-    elif len(parts) == 2 and method == "PUT":
-        env = envs.setdefault(name, {{"policy": None, "branches": []}})
-        # gh sends a body only when --input names it.
-        if body_from == "-":
-            env["policy"] = json.loads(sys.stdin.read())["deployment_branch_policy"]
-        save()
-    elif len(parts) == 3 and method == "GET":
-        if env is None or not (env["policy"] or {{}}).get("custom_branch_policies"):
-            not_found()
-        out({{"total_count": len(env["branches"]), "branch_policies": env["branches"]}})
-    elif len(parts) == 3 and method == "POST":
-        if os.path.exists(os.path.join(fake, "post-fails")):
-            sys.exit(1)
-        new_id = max([b["id"] for b in env["branches"]] + [0]) + 1
-        env["branches"].append({{"id": new_id, "name": fields["name"], "type": fields["type"]}})
-        save()
-    elif len(parts) == 4 and method == "DELETE":
-        env["branches"] = [b for b in env["branches"] if str(b["id"]) != parts[3]]
-        save()
-    else:
-        sys.exit(99)
-elif rest == "/actions/policies" and method == "GET":
-    # The auto-merge policy is already there and matches, so it stays out of
-    # what these tests check.
-    out({{"total_count": 1, "policies": [{{"id": 1, "name": json.load(open({policy!r}))["name"]}}]}})
-elif rest == "/actions/policies/1" and method == "GET":
-    out(dict(json.load(open({policy!r})), id=1))
-elif rest == "/actions/policies/1" and method == "PUT":
-    pass
-elif method == "GET":
-    not_found()
-"""
 
 RESTRICTED = {"protected_branches": False, "custom_branch_policies": True}
 
@@ -148,37 +39,13 @@ CLEAN = {
 
 @pytest.fixture
 def fake(tmp_path):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(
-        FAKE_GH.format(
-            python=sys.executable,
-            repository=str(SETTINGS / "repository.json"),
-            policy=str(SETTINGS / "actions-policy-auto-merge.json"),
-            workflow=str(SETTINGS / "actions-workflow.json"),
-            tags=str(SETTINGS / "ruleset-tags.json"),
-        )
-    )
-    gh.chmod(0o755)
-    (tmp_path / "publish.yml").write_text(WORKFLOW)
-    (tmp_path / "calls").touch()
-    return tmp_path
+    return FakeRepo(tmp_path, files={PUBLISH: WORKFLOW})
 
 
-def configure(fake: Path, environments: dict, *args: str, keep: bool = False):
+def configure(fake: FakeRepo, environments: dict, *args: str, keep: bool = False):
     if not keep:
-        (fake / "state.json").write_text(json.dumps({"environments": environments}))
-    (fake / "calls").write_text("")
-    jq_dir = os.path.dirname(shutil.which("jq") or "/usr/bin/jq")
-    result = subprocess.run(
-        ["/bin/bash", str(ROOT / "scripts/configure.sh"), "example/repo", *args],
-        env={"PATH": f"{fake / 'bin'}:{jq_dir}:/usr/bin:/bin", "FAKE": str(fake)},
-        capture_output=True,
-        text=True,
-        stdin=subprocess.DEVNULL,
-    )
-    return result, (fake / "calls").read_text().splitlines()
+        fake.state["environments"] = copy.deepcopy(environments)
+    return fake.configure(*args), fake.calls
 
 
 def test_diff_is_clean_when_each_environment_is_right(fake):
@@ -292,7 +159,7 @@ def test_apply_adds_main_before_removing_anything(fake):
         "policy": RESTRICTED,
         "branches": [{"id": 3, "name": "*", "type": "branch"}],
     }
-    (fake / "post-fails").touch()
+    fake.fail("POST", "environments/npm-release/deployment-branch-policies")
     result, calls = configure(fake, environments, "--apply")
     assert result.returncode != 0
     assert (
@@ -300,8 +167,7 @@ def test_apply_adds_main_before_removing_anything(fake):
         " --silent -f name=main -f type=branch"
     ) in calls
     assert not any(c.startswith("api -X DELETE") for c in calls)
-    state = json.loads((fake / "state.json").read_text())
-    assert state["environments"]["npm-release"]["branches"] == [
+    assert fake.state["environments"]["npm-release"]["branches"] == [
         {"id": 3, "name": "*", "type": "branch"}
     ]
 
@@ -321,8 +187,8 @@ def test_apply_refuses_a_policy_with_no_type(fake):
 
 def test_environment_names_ignore_case(fake):
     # GitHub treats NPM-RELEASE as npm-release.
-    (fake / "publish.yml").write_text(
-        WORKFLOW.replace("environment: npm-release", "environment: NPM-Release")
+    fake.state["files"][PUBLISH] = WORKFLOW.replace(
+        "environment: npm-release", "environment: NPM-Release"
     )
     environments = dict(CLEAN)
     environments["npm-release"] = {"policy": None, "branches": []}
@@ -332,7 +198,7 @@ def test_environment_names_ignore_case(fake):
 
 
 def test_an_example_in_a_script_names_no_environment(fake):
-    (fake / "publish.yml").write_text(
+    fake.state["files"][PUBLISH] = (
         "jobs:\n"
         "  docs:\n"
         "    steps:\n"
