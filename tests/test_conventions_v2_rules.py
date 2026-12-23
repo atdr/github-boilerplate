@@ -192,3 +192,30 @@ def test_reports_a_commitlintrc_it_cannot_read(tmp_path):
     assert commit_type_findings(tmp_path, ".commitlintrc.json", "{broken")
     write(tmp_path, ".commitlintrc", "a: [1\n")
     assert len(found(tmp_path, "yaml")) == 1
+
+
+# --- dependabot-cooldown ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "cooldown, passes",
+    [
+        ("cooldown: {default-days: 3}", True),
+        ("cooldown: {exclude: ['atdr/*']}", True),
+        ("cooldown: {default-days: 3, semver-major-days: 0}", True),
+        ("directory: /", False),
+        ("cooldown:", False),
+        ("cooldown: {}", False),
+        ("cooldown: 3", False),
+        ("cooldown: {default-days: 0}", False),
+        ("cooldown: {default-days: 0, exclude: ['atdr/*']}", False),
+        ("cooldown: {default-days:}", False),
+        ("cooldown: {default-days: 3, semver-patch-days: 0}", False),
+    ],
+)
+def test_every_dependabot_entry_needs_a_cooldown_that_waits(tmp_path, cooldown, passes):
+    good = "updates:\n- {package-ecosystem: github-actions, cooldown: {default-days: 3}}\n"
+    write(tmp_path, ".github/dependabot.yml", f"{good}- package-ecosystem: npm\n  {cooldown}\n")
+    findings = found(tmp_path, "dependabot-cooldown")
+    assert (findings == []) is passes
+    assert all(" npm: " in finding for finding in findings)

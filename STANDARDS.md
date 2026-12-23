@@ -466,6 +466,16 @@ read `vars` but not `secrets`.
   setting up a fork, enable it, then click Check for updates to confirm a job
   runs.
 
+- **Every entry sets a `cooldown`** [dependabot-cooldown], `default-days: 3` in
+  the template. Auto-merge rests on it: a compromised release is usually found
+  and pulled within days, and without the wait it would have merged itself by
+  then. Dependabot now waits three days by default, but that is GitHub's to
+  change, so the file says it. A cooldown that only has an `exclude` counts,
+  since it shows the wait was considered; an empty one does not, nor one that
+  sets the default, minor or patch days to 0, which switches the wait off. The
+  check does not judge how long the wait is, or what `include` and `exclude`
+  leave out of it. Security updates have no cooldown.
+
 - **Never group security updates** [dependabot-security-group]. In philipsair a
   security group filtered a high advisory out of its own job and still reported
   success, so the alert sat open with nothing to show for it.

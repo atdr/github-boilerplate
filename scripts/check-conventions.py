@@ -37,6 +37,7 @@ RULES = {
     "commit-types",
     "concurrency",
     "dependabot",
+    "dependabot-cooldown",
     "dependabot-prefix",
     "dependabot-security-group",
     "dependabot-uv",
@@ -771,6 +772,19 @@ def check_workflows(root: Path, f: Findings) -> None:
                     )
 
 
+# The updates auto-merge.yml merges by itself. Majors wait for a review anyway.
+AUTO_MERGED_DAYS = ("default-days", "semver-minor-days", "semver-patch-days")
+
+
+def cools_down(cooldown) -> bool:
+    """Whether a cooldown delays anything. One with only an `exclude` does:
+    Dependabot falls back to a default of its own."""
+    if not isinstance(cooldown, dict) or not cooldown:
+        return False
+    days = [cooldown[key] for key in AUTO_MERGED_DAYS if key in cooldown]
+    return all(isinstance(count, int) and count > 0 for count in days)
+
+
 def check_dependabot(root: Path, f: Findings) -> None:
     # GitHub reads either extension. With both present, .yml is the one checked.
     path = root / ".github" / "dependabot.yml"
@@ -815,6 +829,13 @@ def check_dependabot(root: Path, f: Findings) -> None:
 
     for update in updates:
         ecosystem = update.get("package-ecosystem")
+        if not cools_down(update.get("cooldown")):
+            f.add(
+                path,
+                "dependabot-cooldown",
+                f"{ecosystem}: set a cooldown (default-days: 3), and no days of 0, so a "
+                "compromised release can be pulled before it merges itself",
+            )
         message = as_dict(update.get("commit-message"))
         if "prefix" not in message:
             f.add(
