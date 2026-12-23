@@ -1,0 +1,30 @@
+name: python-versions
+
+# Not on pull requests: the answer changes with the date, so an unrelated change
+# would turn red. A failed scheduled run sends an email, which is the whole
+# notification.
+on:
+  # Monthly, on the 14th: new lines ship in early October, and an end of life
+  # dated only by month has passed by the run after it. Off the top of the hour,
+  # when GitHub delays scheduled runs.
+  schedule:
+    - cron: "23 5 14 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  supported-lines:
+    name: supported Python lines
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r scripts/requirements-conventions.txt
+      - run: python scripts/check-python-versions.py
