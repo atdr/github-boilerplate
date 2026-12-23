@@ -272,6 +272,14 @@ def test_allows_cancelling_a_push_workflow_that_cannot_run_on_main(tmp_path, mon
         {"branches-ignore": ["mai[n"]},
         {"branches-ignore": ["main", "!main"]},
         {"branches": ["develop"], "branches-ignore": ["main"]},
+        {"tags": ["v*"], "tags-ignore": ["v0*"]},
+        # One part that cannot be read is enough, beside others that can.
+        {"branches": ["mai[n", "!main"]},
+        {"branches-ignore": ["main", "mai[n"]},
+        {"tags": {"unexpected": "value"}},
+        {"tags": [1.0]},
+        {"tags": ["mai[n"]},
+        {"branches": ["develop"], "tags": ["mai[n"]},
     ],
 )
 def test_catches_cancelling_a_push_workflow_that_may_run_on_main(tmp_path, monkeypatch, push):
@@ -378,6 +386,13 @@ def test_catches_a_claude_md_linked_to_another_file(repo):
         ("#* text=auto", False),
         ("* eol=lf", False),
         ("*.md text=auto", False),
+        # A macro stands for its own attributes.
+        ("[attr]raw -text\n* text=auto raw", False),
+        ("[attr]raw -text\n* raw text=auto", True),
+        ("[attr]raw -text\n* text=auto -raw", True),
+        ("[attr]raw -diff\n* text=auto raw", True),
+        ("[attr]inner -text\n[attr]outer inner\n* text=auto outer", False),
+        ("[attr]normal text=auto\n* normal", True),
     ],
 )
 def test_gitattributes_line_is_read_as_git_reads_it(tmp_path, line, normalises):

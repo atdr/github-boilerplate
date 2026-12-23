@@ -134,31 +134,41 @@ def filter_matches(pattern, name: str) -> bool | None:
 
 def push_reaches(push, branch: str) -> bool:
     """Whether an `on: push` block can start a run on the branch. Anything
-    GitHub does not document, or would reject, counts as yes."""
+    GitHub does not document, or would reject, counts as yes, wherever in the
+    block it is."""
     if not isinstance(push, dict):
         return True
-    if "branches" not in push and "branches-ignore" not in push:
-        # With only a tag filter, a push to a branch starts nothing.
-        return not any(push.get(key) for key in ("tags", "tags-ignore"))
-    if "branches" in push and "branches-ignore" in push:
+    # Each filter present, as (whether the pattern is negated, whether it
+    # matches the branch) pairs. Tag patterns are read only to see they can be.
+    filters = {}
+    for key in ("branches", "branches-ignore", "tags", "tags-ignore"):
+        if key not in push:
+            continue
+        patterns = [push[key]] if isinstance(push[key], str) else push[key]
+        if not isinstance(patterns, list) or not patterns:
+            return True
+        filters[key] = []
+        for pattern in patterns:
+            negated = isinstance(pattern, str) and pattern.startswith("!")
+            matches = filter_matches(pattern[1:] if negated else pattern, branch)
+            if matches is None:
+                return True
+            filters[key].append((negated, matches))
+        negations = [negated for negated, _ in filters[key]]
+        # An ignore list takes no negation, and the others need a pattern to negate.
+        if all(negations) or (key.endswith("-ignore") and any(negations)):
+            return True
+    if {"branches", "branches-ignore"} <= set(filters) or {"tags", "tags-ignore"} <= set(filters):
         return True
-    patterns = push.get("branches", push.get("branches-ignore"))
-    patterns = [patterns] if isinstance(patterns, str) else patterns
-    if not isinstance(patterns, list) or not patterns:
-        return True
-    negated = [isinstance(p, str) and p.startswith("!") for p in patterns]
-    if "branches-ignore" in push:
-        return any(negated) or not any(filter_matches(p, branch) for p in patterns)
-    if all(negated):
-        return True
-    # The last pattern to match decides.
-    reaches = False
-    for pattern, negative in zip(patterns, negated, strict=True):
-        if negative:
-            reaches = reaches and not filter_matches(pattern[1:], branch)
-        else:
-            reaches = reaches or filter_matches(pattern, branch) is not False
-    return reaches
+    if "branches-ignore" in filters:
+        return not any(matches for _, matches in filters["branches-ignore"])
+    if "branches" in filters:
+        # The last pattern to match decides.
+        return next(
+            (not negated for negated, matches in reversed(filters["branches"]) if matches), False
+        )
+    # With only a tag filter, a push to a branch starts nothing.
+    return not filters
 
 
 def runs_on_default_branch(workflow: dict) -> bool:
@@ -812,27 +822,38 @@ def check_instructions(root: Path, f: Findings) -> None:
 ATTRIBUTE = re.compile(r"[-!]?([A-Za-z0-9_.][-A-Za-z0-9_.]*)(=\S*)?")
 
 
-def normalises_text(line: str) -> bool:
-    """Whether a .gitattributes line gives every file text=auto. Git takes the
-    last word on an attribute, `binary` includes -text, and one invalid name (a
-    trailing comment, say) voids the whole line."""
-    pattern, *attributes = line.split() or [""]
-    if pattern != "*":
-        return False
+def text_attribute(attributes: list[str], macros: dict[str, list[str]], seen=frozenset()):
+    """The last word on `text` in a list of attributes, or None. A macro stands
+    for its own attributes, but only where it is set, not as -name or name=value."""
     text = None
     for attribute in attributes:
-        match = ATTRIBUTE.fullmatch(attribute)
-        if not match:
-            return False
-        if match[1] == "text" or attribute == "binary":
+        if ATTRIBUTE.fullmatch(attribute)[1] == "text":
             text = attribute
-    return text == "text=auto"
+        elif attribute in macros and attribute not in seen:
+            text = text_attribute(macros[attribute], macros, seen | {attribute}) or text
+    return text
+
+
+def normalises_text(lines: list[str]) -> bool:
+    """Whether a .gitattributes line gives every file text=auto."""
+    macros = {"binary": ["-diff", "-merge", "-text"]}
+    for_every_file = []
+    for line in lines:
+        pattern, *attributes = line.split() or [""]
+        # One invalid name (a trailing comment, say) voids the whole line.
+        if not all(ATTRIBUTE.fullmatch(attribute) for attribute in attributes):
+            continue
+        if pattern.startswith("[attr]"):
+            macros[pattern.removeprefix("[attr]")] = attributes
+        elif pattern == "*":
+            for_every_file.append(attributes)
+    return any(text_attribute(attributes, macros) == "text=auto" for attributes in for_every_file)
 
 
 def check_gitattributes(root: Path, f: Findings) -> None:
     path = root / ".gitattributes"
     lines = path.read_text().splitlines() if path.is_file() else []
-    if not any(normalises_text(line) for line in lines):
+    if not normalises_text(lines):
         f.add(
             root,
             "gitattributes",
