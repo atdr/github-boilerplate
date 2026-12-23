@@ -92,7 +92,9 @@ jobs:
   test-bash32:
     name: pytest (bash 3.2)
     timeout-minutes: 15
-    runs-on: macos-latest
+    # Intel, because jobs for the Apple silicon runners behind macos-latest have
+    # gone unstarted for lack of capacity. Either has bash 3.2.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
         with:
