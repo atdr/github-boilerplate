@@ -53,6 +53,21 @@ jobs:
       - run: shellcheck scripts/*.sh
       - run: shellcheck --shell=sh template/node/.husky/*
 
+  ruff:
+    name: ruff
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+
   test:
     name: pytest
     timeout-minutes: 10
@@ -77,7 +92,9 @@ jobs:
   test-bash32:
     name: pytest (bash 3.2)
     timeout-minutes: 15
-    runs-on: macos-latest
+    # Intel, because jobs for the Apple silicon runners behind macos-latest have
+    # gone unstarted for lack of capacity. Either has bash 3.2.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
         with:
@@ -122,7 +139,7 @@ jobs:
     # Not always(): a run superseded by a newer one is cancelled, and its gate
     # would report a failure on the same commit the newer run is checking.
     if: ${{ !cancelled() }}
-    needs: [actionlint, shellcheck, test, test-bash32, prettier]
+    needs: [actionlint, shellcheck, ruff, test, test-bash32, prettier]
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:

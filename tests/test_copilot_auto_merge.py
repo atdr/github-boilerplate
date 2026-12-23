@@ -41,7 +41,9 @@ def test_triggers_run_only_the_default_branch_copy(workflow):
 def test_starts_when_any_run_a_merge_waits_on_finishes(workflow):
     on = workflow.get("on", workflow.get(True))
     workflows = set(on["workflow_run"]["workflows"])
-    names = {yaml.safe_load(p.read_text())["name"] for p in (ROOT / ".github/workflows").glob("*.yml")}
+    names = {
+        yaml.safe_load(p.read_text())["name"] for p in (ROOT / ".github/workflows").glob("*.yml")
+    }
     # The gates the ruleset requires, by workflow name. Not Copilot's review:
     # GitHub holds every run Copilot starts for approval, so it never runs.
     assert {"ci", "checks", "pull-request"} <= names
@@ -193,9 +195,16 @@ def pr(number, author=OWNER, head_repo=REPO, ref="feat/x", sha=HEAD, draft=False
     return "\t".join([str(number), author, head_repo, ref, sha, str(draft).lower(), enabled_by])
 
 
-def sweep(tmp_path: Path, prs: list[str], reviews: dict[int, list[str]], fail: bool = False,
-          states: dict[int, str] | None = None, broken: tuple[str, ...] = (),
-          pending: dict[str, tuple[int, int | str]] | None = None, wait: int = 600):
+def sweep(
+    tmp_path: Path,
+    prs: list[str],
+    reviews: dict[int, list[str]],
+    fail: bool = False,
+    states: dict[int, str] | None = None,
+    broken: tuple[str, ...] = (),
+    pending: dict[str, tuple[int, int | str]] | None = None,
+    wait: int = 600,
+):
     script = yaml.safe_load(WORKFLOW.read_text())["jobs"]["sweep"]["steps"][0]["run"]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -223,9 +232,16 @@ def sweep(tmp_path: Path, prs: list[str], reviews: dict[int, list[str]], fail: b
         # How GitHub runs a `run:` step on Linux.
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(tmp_path / "sweep.sh")],
         # jq as on the runner, where ubuntu-latest has it.
-        env={"PATH": f"{bin_dir}:{JQ_DIR}:/usr/bin:/bin", "FAKE": str(tmp_path), "REPO": REPO,
-             "OWNER": OWNER, "POLL_SECONDS": "30", "WAIT_SECONDS": str(wait)},
-        capture_output=True, text=True,
+        env={
+            "PATH": f"{bin_dir}:{JQ_DIR}:/usr/bin:/bin",
+            "FAKE": str(tmp_path),
+            "REPO": REPO,
+            "OWNER": OWNER,
+            "POLL_SECONDS": "30",
+            "WAIT_SECONDS": str(wait),
+        },
+        capture_output=True,
+        text=True,
     )
     merges = [c for c in (tmp_path / "calls").read_text().splitlines() if c.startswith("pr merge")]
     return result, merges
@@ -473,8 +489,13 @@ def test_the_wait_stops_at_its_limit_without_merging(tmp_path):
 
 
 def test_a_failed_check_run_lookup_warns_and_does_not_wait(tmp_path):
-    result, merges = sweep(tmp_path, [pr(1), pr(2)], {2: [f"APPROVED {HEAD}"]},
-                           pending={HEAD: (99, "-")}, broken=("checkruns-fail",))
+    result, merges = sweep(
+        tmp_path,
+        [pr(1), pr(2)],
+        {2: [f"APPROVED {HEAD}"]},
+        pending={HEAD: (99, "-")},
+        broken=("checkruns-fail",),
+    )
     assert result.returncode == 1
     assert merges == [merge(2)]
     assert "::warning::#1: could not tell whether Copilot is still reviewing it" in result.stdout
@@ -485,8 +506,11 @@ def test_a_failed_check_run_lookup_warns_and_does_not_wait(tmp_path):
 def test_the_check_run_lookup_names_copilots_review(tmp_path):
     sweep(tmp_path, [pr(1)], {})
     assert any(
-        (f"api repos/{REPO}/commits/{HEAD}/check-runs"
-         "?check_name=copilot-pull-request-reviewer&per_page=100") in c
+        (
+            f"api repos/{REPO}/commits/{HEAD}/check-runs"
+            "?check_name=copilot-pull-request-reviewer&per_page=100"
+        )
+        in c
         for c in calls(tmp_path)
     )
 

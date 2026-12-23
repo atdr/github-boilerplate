@@ -73,7 +73,21 @@ def triggers(workflow: dict) -> set[str]:
 KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"}
 # Commands that run the rest of the line, with their options that take a value.
 WRAPPERS = {
-    "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T", "--user", "--group", "--chdir"},
+    "sudo": {
+        "-u",
+        "-g",
+        "-C",
+        "-D",
+        "-h",
+        "-p",
+        "-r",
+        "-t",
+        "-U",
+        "-T",
+        "--user",
+        "--group",
+        "--chdir",
+    },
     "env": {"-u", "--unset", "-C", "--chdir"},
     "time": {"-f", "--format", "-o", "--output"},
     "nice": {"-n", "--adjustment"},
@@ -83,24 +97,95 @@ WRAPPERS = {
     "command": set(),
     "xargs": {"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"},
 }
-NPM_RUNS = {"ci", "install", "i", "in", "add", "install-test", "it", "install-ci-test", "cit",
-            "pack", "run", "run-script", "rebuild", "rb", "test", "t"}
+NPM_RUNS = {
+    "ci",
+    "install",
+    "i",
+    "in",
+    "add",
+    "install-test",
+    "it",
+    "install-ci-test",
+    "cit",
+    "pack",
+    "run",
+    "run-script",
+    "rebuild",
+    "rb",
+    "test",
+    "t",
+}
 PIP_RUNS = {"install", "wheel", "download"}
 UV_RUNS = {"sync", "build", "pip", "add", "lock", "tool", "run"}
 # Each tool's options that take a value, so the value is not read as its
 # subcommand. An option written --name=value is one word either way.
-NPM_VALUES = {"--prefix", "-C", "--workspace", "-w", "--userconfig", "--globalconfig", "--cache",
-              "--registry", "--loglevel", "--tag", "--otp", "--access", "--scope", "--before",
-              "--omit", "--include", "--install-strategy", "--script-shell", "--node-options"}
-PIP_VALUES = {"--log", "--proxy", "--retries", "--timeout", "--exists-action", "--trusted-host",
-              "--cert", "--client-cert", "--cache-dir", "--python", "--use-feature",
-              "--use-deprecated", "--keyring-provider", "--resume-retries"}
-UV_VALUES = {"--project", "--directory", "--cache-dir", "--config-file", "--color",
-             "--allow-insecure-host", "--python-preference"}
-UV_RUN_VALUES = {"--python", "-p", "--directory", "--project", "--package", "--extra", "--group",
-                 "--only-group", "--no-group", "--env-file", "--index", "--default-index",
-                 "--index-url", "-i", "--extra-index-url", "--find-links", "-f", "--config-file",
-                 "--cache-dir"}
+NPM_VALUES = {
+    "--prefix",
+    "-C",
+    "--workspace",
+    "-w",
+    "--userconfig",
+    "--globalconfig",
+    "--cache",
+    "--registry",
+    "--loglevel",
+    "--tag",
+    "--otp",
+    "--access",
+    "--scope",
+    "--before",
+    "--omit",
+    "--include",
+    "--install-strategy",
+    "--script-shell",
+    "--node-options",
+}
+PIP_VALUES = {
+    "--log",
+    "--proxy",
+    "--retries",
+    "--timeout",
+    "--exists-action",
+    "--trusted-host",
+    "--cert",
+    "--client-cert",
+    "--cache-dir",
+    "--python",
+    "--use-feature",
+    "--use-deprecated",
+    "--keyring-provider",
+    "--resume-retries",
+}
+UV_VALUES = {
+    "--project",
+    "--directory",
+    "--cache-dir",
+    "--config-file",
+    "--color",
+    "--allow-insecure-host",
+    "--python-preference",
+}
+UV_RUN_VALUES = {
+    "--python",
+    "-p",
+    "--directory",
+    "--project",
+    "--package",
+    "--extra",
+    "--group",
+    "--only-group",
+    "--no-group",
+    "--env-file",
+    "--index",
+    "--default-index",
+    "--index-url",
+    "-i",
+    "--extra-index-url",
+    "--find-links",
+    "-f",
+    "--config-file",
+    "--cache-dir",
+}
 # python's options that take a value.
 PYTHON_VALUES = {"-W", "-X", "-Q"}
 ASSIGNMENT = re.compile(r"^\w+=")
@@ -165,7 +250,9 @@ def _expansions(s: str, i: int, stop: str | None, word: list[str], commands: lis
     return i
 
 
-def _heredoc_body(s: str, i: int, delimiter: str, expands: bool, strip_tabs: bool, commands: list) -> int:
+def _heredoc_body(
+    s: str, i: int, delimiter: str, expands: bool, strip_tabs: bool, commands: list
+) -> int:
     # A heredoc body is input to a command, not commands. Only an unquoted
     # delimiter lets its substitutions run.
     body = []
@@ -264,7 +351,9 @@ def _scan(s: str, i: int, nested: bool) -> tuple[list[list[str]], int]:
                     j += 2 if s[j] == "\\" else 1
             j = min(j, n)
             raw = s[i:j]
-            heredocs.append((re.sub(r"[\"'\\]", "", raw), not re.search(r"[\"'\\]", raw), strip_tabs))
+            heredocs.append(
+                (re.sub(r"[\"'\\]", "", raw), not re.search(r"[\"'\\]", raw), strip_tabs)
+            )
             i = j
         elif c == "\n":
             end_command()
@@ -361,7 +450,11 @@ def _runs(words: list[str]) -> str | None:
         while k < len(args):
             arg = args[k]
             if arg == "-m" or arg.startswith("-m") and not arg.startswith("--"):
-                module, rest = (args[k + 1 : k + 2], args[k + 2 :]) if arg == "-m" else ([arg[2:]], args[k + 1 :])
+                module, rest = (
+                    (args[k + 1 : k + 2], args[k + 2 :])
+                    if arg == "-m"
+                    else ([arg[2:]], args[k + 1 :])
+                )
                 if module == ["build"]:
                     return f"{words[0]} -m build"
                 if module and PIP.match(module[0]):
@@ -427,8 +520,7 @@ def check_workflows(root: Path, f: Findings) -> None:
             f.add(
                 path,
                 "workflow-permissions",
-                "set top-level permissions (contents: read, or {}) and widen "
-                "them per job",
+                "set top-level permissions (contents: read, or {}) and widen them per job",
             )
 
         for job_id, job in (workflow.get("jobs") or {}).items():
@@ -468,7 +560,9 @@ def check_workflows(root: Path, f: Findings) -> None:
                 # CI that cancels on PRs only must also give every other run
                 # its own group: GitHub keeps one pending run per group, so a
                 # shared group on main drops a commit's run before it starts.
-                elif "pull_request" in str(cancel) and "run_id" not in str(concurrency.get("group", "")):
+                elif "pull_request" in str(cancel) and "run_id" not in str(
+                    concurrency.get("group", "")
+                ):
                     f.add(
                         path,
                         "concurrency",
@@ -521,8 +615,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
         f.add(
             path,
             "dependabot",
-            "add a github-actions entry: major-tag pins never cross a major "
-            "version on their own",
+            "add a github-actions entry: major-tag pins never cross a major version on their own",
         )
 
     # A uv project's dependencies live in uv.lock, which only the uv ecosystem
@@ -532,9 +625,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
         folders = update.get("directories") or [update.get("directory")]
         return any(str(folder).rstrip("/") == "" for folder in folders if folder)
 
-    uv_at_root = any(
-        u.get("package-ecosystem") == "uv" and covers_root(u) for u in updates
-    )
+    uv_at_root = any(u.get("package-ecosystem") == "uv" and covers_root(u) for u in updates)
     if (root / "uv.lock").is_file() and not uv_at_root:
         f.add(
             path,
@@ -583,8 +674,7 @@ def check_instructions(root: Path, f: Findings) -> None:
         f.add(
             root,
             "agents-md",
-            "CLAUDE.md must be a symlink to AGENTS.md, so every tool reads "
-            "one file",
+            "CLAUDE.md must be a symlink to AGENTS.md, so every tool reads one file",
         )
 
 
@@ -634,8 +724,7 @@ def check_commit_types(root: Path, f: Findings) -> None:
                     f.add(
                         path,
                         "commit-types",
-                        f"conventional-pre-commit args must be {COMMIT_TYPES}, "
-                        f"found {args}",
+                        f"conventional-pre-commit args must be {COMMIT_TYPES}, found {args}",
                     )
 
 
@@ -646,8 +735,7 @@ def check_release_please(root: Path, f: Findings) -> None:
         f.add(
             root,
             "release-please",
-            "release-please-config.json and .release-please-manifest.json "
-            "come as a pair",
+            "release-please-config.json and .release-please-manifest.json come as a pair",
         )
 
 
@@ -717,8 +805,7 @@ def check_markdown_formatter(root: Path, f: Findings) -> None:
         f.add(
             root,
             "markdown-formatter",
-            "add *.md to .prettierignore: mdformat formats Markdown, and "
-            "Prettier would undo it",
+            "add *.md to .prettierignore: mdformat formats Markdown, and Prettier would undo it",
         )
 
 

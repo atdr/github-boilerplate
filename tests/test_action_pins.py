@@ -15,7 +15,10 @@ SHA_PIN = re.compile(r"[^@]+@[0-9a-f]{40}")
 WORKFLOWS = sorted(
     path
     for extension in ("yml", "yaml")
-    for pattern in (f".github/workflows/*.{extension}", f"template/*/.github/workflows/*.{extension}")
+    for pattern in (
+        f".github/workflows/*.{extension}",
+        f"template/*/.github/workflows/*.{extension}",
+    )
     for path in ROOT.glob(pattern)
 )
 
@@ -45,7 +48,9 @@ def privileged_jobs(workflow: dict) -> set[str]:
     jobs = workflow["jobs"]
     found = {name for name, job in jobs.items() if is_privileged(workflow, job)}
     pending = [
-        name for name in found if any(ref.startswith("actions/download-artifact@") for ref in third_party(jobs[name]))
+        name
+        for name in found
+        if any(ref.startswith("actions/download-artifact@") for ref in third_party(jobs[name]))
     ]
     upstream: set[str] = set()
     while pending:
@@ -81,7 +86,10 @@ def test_privileged_jobs_pin_actions_by_sha(path):
 
 @pytest.mark.parametrize(
     "directories",
-    [[".github/workflows"], *(["template/core", f"template/{o}"] for o in ("node", "python", "tex"))],
+    [
+        [".github/workflows"],
+        *(["template/core", f"template/{o}"] for o in ("node", "python", "tex")),
+    ],
     ids=lambda d: d[-1],
 )
 def test_an_action_pinned_by_sha_has_one_ref(directories):
@@ -160,19 +168,23 @@ jobs:
 
 @pytest.mark.parametrize("needs", ["build", "[build]"])
 def test_guard_counts_a_job_that_feeds_a_privileged_one(needs):
-    assert pin_problems(BUILD_AND_PUBLISH.format(needs=needs)) == ["build: o/build@v1 is not pinned by SHA"]
+    assert pin_problems(BUILD_AND_PUBLISH.format(needs=needs)) == [
+        "build: o/build@v1 is not pinned by SHA"
+    ]
 
 
 def test_guard_reaches_a_feeding_job_through_one_that_downloads_nothing():
     text = BUILD_AND_PUBLISH.format(needs="check").replace(
-        "  unrelated:\n", "  check:\n    needs: build\n    permissions: {}\n    steps: []\n  unrelated:\n"
+        "  unrelated:\n",
+        "  check:\n    needs: build\n    permissions: {}\n    steps: []\n  unrelated:\n",
     )
     assert pin_problems(text) == ["build: o/build@v1 is not pinned by SHA"]
 
 
 def test_guard_ignores_a_needed_job_when_nothing_is_downloaded():
     text = BUILD_AND_PUBLISH.format(needs="build").replace(
-        "actions/download-artifact@0123456789abcdef0123456789abcdef01234567 # v8.0.2", "o/publish@" + SHA + " # v1.0.0"
+        "actions/download-artifact@0123456789abcdef0123456789abcdef01234567 # v8.0.2",
+        "o/publish@" + SHA + " # v1.0.0",
     )
     assert pin_problems(text) == []
 

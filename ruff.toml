@@ -1,0 +1,13 @@
+# This repo's own Python: the scripts callers run and the tests. Callers of
+# python-ci keep their own ruff settings.
+line-length = 100
+target-version = "py311"
+extend-exclude = [".claude"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[lint.per-file-ignores]
+# Expected output and fixture lines, which read worse split than long. The
+# formatter still wraps the code around them.
+"tests/*" = ["E501"]

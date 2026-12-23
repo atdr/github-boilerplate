@@ -193,7 +193,10 @@ def test_single_quoted_doubled_quote_is_one_quote():
         ("  gate:\n    name: |\n      ci gate\n", "name: is not a one line value"),
         ("  gate:\n    name:\n      ci gate\n", "name: is not a one line value"),
         # A plain scalar continued: the name is `ci gate (legacy)`, not `ci gate`.
-        ("  gate:\n    name: ci gate\n      (legacy)\n    runs-on: x\n", "name: spans several lines"),
+        (
+            "  gate:\n    name: ci gate\n      (legacy)\n    runs-on: x\n",
+            "name: spans several lines",
+        ),
         ('  gate:\n    name: "ci\n      gate"\n', "name: spans several lines"),
         ("  gate: {name: ci gate, runs-on: x}\n", "not a block mapping"),
         ("  gate: *shared\n", "not a block mapping"),

@@ -144,7 +144,9 @@ def fake(tmp_path):
     return tmp_path
 
 
-def configure(fake: Path, rulesets: list | None, *args: str, visibility: str = "public", parents: list = ()):
+def configure(
+    fake: Path, rulesets: list | None, *args: str, visibility: str = "public", parents: list = ()
+):
     if rulesets is not None:
         state = {"visibility": visibility, "rulesets": rulesets, "parents": list(parents)}
         (fake / "state.json").write_text(json.dumps(state))
@@ -178,7 +180,10 @@ def test_apply_creates_it_when_missing_then_diff_is_clean(fake):
     assert "  ruleset release tags: missing -> refs/tags/v*.*.*\n" in result.stdout
     result, calls = configure(fake, [], "--apply")
     assert result.returncode == 0, result.stderr
-    assert f"api -X POST repos/example/repo/rulesets --silent --input {SETTINGS / 'ruleset-tags.json'}" in calls
+    assert (
+        f"api -X POST repos/example/repo/rulesets --silent --input {SETTINGS / 'ruleset-tags.json'}"
+        in calls
+    )
     created = tag_rulesets(fake)
     assert len(created) == 1
     assert created[0]["rules"] == TAGS["rules"]
@@ -192,10 +197,19 @@ def test_apply_updates_the_one_it_finds_by_name(fake):
     drifted = live(rules=[{"type": "deletion"}])
     result, calls = configure(fake, [main, drifted], "--apply")
     assert result.returncode == 0, result.stderr
-    assert f"api -X PUT repos/example/repo/rulesets/7 --silent --input {SETTINGS / 'ruleset-tags.json'}" in calls
+    assert (
+        f"api -X PUT repos/example/repo/rulesets/7 --silent --input {SETTINGS / 'ruleset-tags.json'}"
+        in calls
+    )
     # The main ruleset is updated in place too, but never with the tag file.
-    assert not any(c.startswith("api -X PUT repos/example/repo/rulesets/3") and "ruleset-tags" in c for c in calls)
-    assert not any(c.startswith("api -X POST repos/example/repo/rulesets") and "ruleset-tags" in c for c in calls)
+    assert not any(
+        c.startswith("api -X PUT repos/example/repo/rulesets/3") and "ruleset-tags" in c
+        for c in calls
+    )
+    assert not any(
+        c.startswith("api -X POST repos/example/repo/rulesets") and "ruleset-tags" in c
+        for c in calls
+    )
     updated = tag_rulesets(fake)
     assert len(updated) == 1 and updated[0]["id"] == 7
     assert updated[0]["rules"] == TAGS["rules"]
@@ -221,7 +235,11 @@ def test_diff_is_clean_when_it_matches(fake):
         ),
         ({"enforcement": "evaluate"}, 'enforcement: "evaluate" -> "active"'),
         (
-            {"bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]},
+            {
+                "bypass_actors": [
+                    {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
+                ]
+            },
             'bypass_actors: [{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}] -> []',
         ),
     ],
@@ -238,7 +256,10 @@ def test_diff_does_not_read_absent_bypass_actors_as_none(fake):
     del ruleset["bypass_actors"]
     result, _ = configure(fake, [ruleset], "--diff")
     assert result.returncode == 1, result.stdout + result.stderr
-    assert '  ruleset release tags bypass_actors: "unreadable without admin access" -> []\n' in result.stdout
+    assert (
+        '  ruleset release tags bypass_actors: "unreadable without admin access" -> []\n'
+        in result.stdout
+    )
 
 
 def test_dry_run_says_what_it_would_run_and_changes_nothing(fake):
@@ -287,7 +308,10 @@ def test_an_inherited_ruleset_of_the_same_name_is_left_alone(fake):
     result, calls = configure(fake, [], "--apply", parents=[org])
     assert result.returncode == 0, result.stderr
     assert not any("rulesets/900" in c for c in calls)
-    assert f"api -X POST repos/example/repo/rulesets --silent --input {SETTINGS / 'ruleset-tags.json'}" in calls
+    assert (
+        f"api -X POST repos/example/repo/rulesets --silent --input {SETTINGS / 'ruleset-tags.json'}"
+        in calls
+    )
     assert len(tag_rulesets(fake)) == 1
 
     result, calls = configure(fake, [live()], "--diff", parents=[org])

@@ -15,6 +15,7 @@ pytest -q                                   # guards, incl. applying each overla
 python scripts/check-conventions.py .       # this repo against its own rules
 actionlint .github/workflows/*.yml template/*/.github/workflows/*.yml
 zizmor --offline --config zizmor.yml .github/workflows/*.yml template/*/.github/workflows/*.yml
+ruff check . && ruff format --check .
 shellcheck scripts/*.sh && shellcheck --shell=sh template/node/.husky/*
 npx markdownlint-cli2 && mdformat --check .
 

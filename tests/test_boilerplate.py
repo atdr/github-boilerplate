@@ -42,7 +42,6 @@ def apply(overlay: str, target: Path) -> Path:
     return target
 
 
-
 def diff(overlay: str, target: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
         apply_command(overlay, str(target), "--diff"),
@@ -88,6 +87,7 @@ def test_diff_leaves_the_skeletons_alone(tmp_path):
     result = diff("core", repo)
     assert result.returncode == 0, result.stdout
     assert "README.md" in result.stdout.splitlines()[-1]
+
 
 def rules(root: Path) -> set[str]:
     return {rule for _, rule, _ in checker.run(root)}
@@ -309,11 +309,24 @@ def test_codecov_ships_only_with_the_overlays_that_report_coverage():
 
 def ruleset(*gates: str, admin_bypass: bool = False, copilot_review: bool = False) -> dict:
     result = subprocess.run(
-        ["jq", "--arg", "gates", "".join(f"{g}\n" for g in gates),
-         "--arg", "admin_bypass", str(admin_bypass).lower(),
-         "--arg", "copilot_review", str(copilot_review).lower(),
-         "-f", str(ROOT / "scripts/ruleset.jq"), str(ROOT / "settings/ruleset-main.json")],
-        check=True, capture_output=True, text=True,
+        [
+            "jq",
+            "--arg",
+            "gates",
+            "".join(f"{g}\n" for g in gates),
+            "--arg",
+            "admin_bypass",
+            str(admin_bypass).lower(),
+            "--arg",
+            "copilot_review",
+            str(copilot_review).lower(),
+            "-f",
+            str(ROOT / "scripts/ruleset.jq"),
+            str(ROOT / "settings/ruleset-main.json"),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
     )
     return json.loads(result.stdout)
 
@@ -328,7 +341,10 @@ def required_checks(rules: dict) -> list[str] | None:
 @pytest.mark.parametrize(
     "gates, expected",
     [
-        (("pull-request gate", "checks gate", "ci gate"), ["pull-request gate", "checks gate", "ci gate"]),
+        (
+            ("pull-request gate", "checks gate", "ci gate"),
+            ["pull-request gate", "checks gate", "ci gate"],
+        ),
         (("pull-request gate", "checks gate"), ["pull-request gate", "checks gate"]),
         (("checks gate",), ["checks gate"]),
         ((), None),
@@ -451,7 +467,10 @@ def test_every_template_release_pr_workflow_says_to_approve_its_runs():
 
 def all_workflows():
     return sorted(
-        [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / "template").glob("*/.github/workflows/*.yml")]
+        [
+            *(ROOT / ".github/workflows").glob("*.yml"),
+            *(ROOT / "template").glob("*/.github/workflows/*.yml"),
+        ]
     )
 
 
@@ -469,6 +488,19 @@ def test_every_gate_is_the_same_gate():
     assert first["if"] == "${{ !cancelled() }}"
     for path, body in gates:
         assert body == first, path
+
+
+def test_every_gate_needs_every_other_job():
+    # A job left out of needs can fail without blocking a merge.
+    gates = 0
+    for path in all_workflows():
+        jobs = yaml.safe_load(path.read_text())["jobs"]
+        for job_id, job in jobs.items():
+            if str(job.get("name", "")).endswith(" gate"):
+                gates += 1
+                needs = job["needs"] if isinstance(job["needs"], list) else [job["needs"]]
+                assert set(needs) == set(jobs) - {job_id}, path.relative_to(ROOT)
+    assert gates > 1
 
 
 @pytest.mark.parametrize(
@@ -535,7 +567,7 @@ def environments(workflow: str) -> list[str]:
         "environment: { name: pypi, url: https://pypi.org }",
         "environment: {name: 'pypi'}",
         "environment:\n      name: pypi\n      url: https://pypi.org",
-        "environment:\n      url: https://pypi.org\n      name: \"pypi\"",
+        'environment:\n      url: https://pypi.org\n      name: "pypi"',
     ],
 )
 def test_configure_reads_each_environment_form(declaration):
@@ -583,7 +615,9 @@ def test_breaking_changes_bump_the_major():
     # Pre-1.0 the config made a breaking change bump the minor. Left in, the
     # options would do nothing now, but would read as if they still applied.
     package = json.loads((ROOT / "release-please-config.json").read_text())["packages"]["."]
-    assert not {"bump-minor-pre-major", "bump-patch-for-minor-pre-major", "initial-version"} & set(package)
+    assert not {"bump-minor-pre-major", "bump-patch-for-minor-pre-major", "initial-version"} & set(
+        package
+    )
 
 
 def test_catches_prettier_and_mdformat_both_owning_markdown(repo):
@@ -740,7 +774,9 @@ def test_catches_a_build_under_workflow_level_id_token(repo, permissions):
 
 
 def test_prerelease_runs_queue_per_version():
-    workflow = yaml.safe_load((ROOT / "template/node/.github/workflows/publish-prerelease.yml").read_text())
+    workflow = yaml.safe_load(
+        (ROOT / "template/node/.github/workflows/publish-prerelease.yml").read_text()
+    )
     assert workflow["concurrency"]["group"] == "${{ github.workflow }}-${{ inputs.version }}"
     assert workflow["concurrency"]["cancel-in-progress"] is False
 
@@ -850,7 +886,7 @@ def test_python_ci_audit_resolves_runtime_without_extras_or_groups():
     # Never one selection of every extra and group: uv refuses it when the
     # project declares any of them conflicting.
     assert "--all-extras" not in resolve and "--all-groups" not in resolve
-    assert '--selections pyproject.toml' in resolve
+    assert "--selections pyproject.toml" in resolve
     # Each selections line is a list of arguments, workspace members included.
     assert "while read -r -a selection <&3; do" in resolve
     assert 'uv export $export_args "${selection[@]}"' in resolve
@@ -869,7 +905,10 @@ def test_python_ci_audit_runtime_install_takes_only_the_index_options():
     resolve = python_ci_audit_step("Resolve runtime dependencies", "runtime-audit")
     assert '--index-options "$INSTALL"' in resolve
     assert "while IFS= read -r -d '' option; do" in resolve
-    assert '"$PYTHON" -m pip --python "$out/runtime/bin/python" install --quiet "${index[@]}" -e .' in resolve
+    assert (
+        '"$PYTHON" -m pip --python "$out/runtime/bin/python" install --quiet "${index[@]}" -e .'
+        in resolve
+    )
     assert "eval" not in resolve
 
 
@@ -888,14 +927,16 @@ def test_python_ci_audit_runs_the_no_lock_runtime_tree_per_matrix_python():
     assert job["strategy"]["matrix"]["python-version"] == "${{ fromJSON(inputs.python-versions) }}"
     assert job["strategy"]["fail-fast"] is False
     assert "${{ matrix.python-version }}" in job["name"]
-    setup, tool = [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/setup-python@")]
+    setup, tool = [
+        s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/setup-python@")
+    ]
     assert setup["with"]["python-version"] == "${{ matrix.python-version }}"
     # pip-audit and the script run on the audit's Python, set up last so it is
     # the default: the matrix may hold a Python older than pip-audit supports.
     assert tool["with"]["python-version"] == "${{ inputs.python-version }}"
     assert job["steps"].index(tool) > job["steps"].index(setup)
     resolve = next(s for s in job["steps"] if s.get("name") == "Resolve runtime dependencies")
-    assert resolve["env"]["PYTHON"] == "${{ steps.%s.outputs.python-path }}" % setup["id"]
+    assert resolve["env"]["PYTHON"] == f"${{{{ steps.{setup['id']}.outputs.python-path }}}}"
     assert '"$PYTHON" -m venv --without-pip "$out/runtime"' in resolve["run"]
     assert 'python -I "$RUNNER_TEMP/audit-requirements.py"' in resolve["run"]
     assert '"$PYTHON" -I' not in resolve["run"]
@@ -939,7 +980,8 @@ def test_python_ci_audit_installs_the_pinned_pip_audit():
     # Dependabot's /scripts entry is what keeps the pin current.
     config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
     assert any(
-        u["package-ecosystem"] == "pip" and u.get("directory") == "/scripts" for u in config["updates"]
+        u["package-ecosystem"] == "pip" and u.get("directory") == "/scripts"
+        for u in config["updates"]
     )
 
 
@@ -966,12 +1008,14 @@ def test_catches_a_uv_entry_that_misses_the_root_lock(tmp_path):
     root = apply("python", tmp_path)
     (root / "uv.lock").write_text("version = 1\n")
     path = root / ".github/dependabot.yml"
-    path.write_text(path.read_text().replace(
-        "  - package-ecosystem: github-actions",
-        "  - package-ecosystem: uv\n    directory: /tools\n    schedule:\n      interval: weekly\n"
-        "    commit-message:\n      prefix: chore\n      prefix-development: chore\n"
-        "  - package-ecosystem: github-actions",
-    ))
+    path.write_text(
+        path.read_text().replace(
+            "  - package-ecosystem: github-actions",
+            "  - package-ecosystem: uv\n    directory: /tools\n    schedule:\n      interval: weekly\n"
+            "    commit-message:\n      prefix: chore\n      prefix-development: chore\n"
+            "  - package-ecosystem: github-actions",
+        )
+    )
     assert "dependabot-uv" in rules(root)
 
 

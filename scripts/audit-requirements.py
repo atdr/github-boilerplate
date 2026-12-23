@@ -166,7 +166,9 @@ def members(root: Path, workspace: dict) -> list[tuple[str, dict]]:
     with a pyproject.toml that names a project uv manages.
     """
     excluded = {
-        path.resolve() for pattern in workspace.get("exclude", []) for path in matches(root, pattern)
+        path.resolve()
+        for pattern in workspace.get("exclude", [])
+        for path in matches(root, pattern)
     }
     found: list[tuple[str, dict]] = []
     for pattern in workspace.get("members", []):
@@ -206,7 +208,10 @@ def selections(pyproject: Path) -> list[list[str]]:
         # One line of words for the shell to split: a name it would split
         # differently is left out, loudly, rather than exported wrong.
         if not all(re.fullmatch(NAME, word) or word.startswith("--") for word in selection):
-            print(f"::warning title=Not audited::Cannot export {selection!r} for the audit.", file=sys.stderr)
+            print(
+                f"::warning title=Not audited::Cannot export {selection!r} for the audit.",
+                file=sys.stderr,
+            )
             continue
         unique.append(selection)
     return unique

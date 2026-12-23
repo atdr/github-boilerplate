@@ -7,3 +7,5 @@ actionlint-py==1.7.12.25
 # Lints workflows for security mistakes (expression injection, excessive
 # permissions, unpinned actions); configured by zizmor.yml.
 zizmor==1.33.1
+# Lints and formats this repo's own Python; configured by ruff.toml.
+ruff==0.17.8
