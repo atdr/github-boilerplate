@@ -209,7 +209,9 @@ enforces which.
   repo after 60 days without activity. A test holds the template to the default.
   Adding a line to the default can turn a caller that relies on it red, so it is
   a major release (Versions, above); a caller opts out by passing its own
-  `python-versions`.
+  `python-versions`. Lint, coverage and audit run on one version,
+  `python-version`, which stays at 3.13 when a line ships because nothing they
+  do depends on the newest one.
 - **Lockfiles:** an application, which runs its own code (a scheduled scrape, a
   deploy), pins its dependencies with a lockfile, so a new upstream release only
   reaches it through a tested Dependabot PR and a release. A library does not:
