@@ -53,12 +53,19 @@ RULES = {
 EXEMPT_FILE = ".github/conventions-exempt.yml"
 
 PR_ONLY_EVENTS = {"pull_request", "pull_request_target"}
-COMMITLINT_CONFIGS = [
-    "commitlint.config.js",
-    "commitlint.config.cjs",
-    "commitlint.config.mjs",
-    "commitlint.config.ts",
+# Every file commitlint looks for by itself: code, data, and a `commitlint` key.
+COMMITLINT_SCRIPTS = [
+    f"{name}.{extension}"
+    for name in (".commitlintrc", "commitlint.config")
+    for extension in ("js", "cjs", "mjs", "ts", "cts", "mts")
 ]
+COMMITLINT_DATA = [
+    ".commitlintrc",
+    ".commitlintrc.json",
+    ".commitlintrc.yaml",
+    ".commitlintrc.yml",
+]
+COMMITLINT_PACKAGES = ["package.json", "package.yaml"]
 
 
 class Findings:
@@ -908,12 +915,56 @@ def type_list(text: str) -> list[str] | None:
     return re.findall(r"['\"]([a-z]+)['\"]", match.group(1))
 
 
-def check_commit_types(root: Path, f: Findings) -> None:
-    for name in COMMITLINT_CONFIGS:
+def type_enum(config: dict) -> list[str] | None:
+    """The types a parsed commitlint config allows, or None where it leaves the
+    rule out, switches it off (severity 0) or lists types to forbid."""
+    rule = as_list(as_dict(config.get("rules")).get("type-enum"))
+    if len(rule) < 3 or rule[0] == 0 or rule[1] != "always":
+        return None
+    return [str(commit_type) for commit_type in as_list(rule[2])]
+
+
+def read_json(path: Path) -> dict | None:
+    try:
+        return as_dict(json.loads(path.read_text()))
+    except (ValueError, RecursionError):
+        return None
+
+
+def commitlint_types(root: Path, f: Findings) -> list[tuple[Path, list[str] | None]]:
+    """Each commitlint config in the repo, with the types it allows."""
+    found = []
+    for name in COMMITLINT_SCRIPTS:
+        path = root / name
+        if path.is_file():
+            found.append((path, type_list(path.read_text(errors="replace"))))
+    for name in COMMITLINT_DATA:
         path = root / name
         if not path.is_file():
             continue
-        types = type_list(path.read_text())
+        # A file with no extension may hold either. JSON goes first, since
+        # PyYAML rejects the tabs JSON may be indented with.
+        config = read_json(path) if path.suffix not in (".yaml", ".yml") else None
+        if config is None and path.suffix == ".json":
+            f.add(path, "commit-types", "not readable as JSON, so its type-enum is unknown")
+            continue
+        if config is None:
+            config = load_mapping(path, f)
+        if config is not None:
+            found.append((path, type_enum(config)))
+    for name in COMMITLINT_PACKAGES:
+        path = root / name
+        if not path.is_file():
+            continue
+        # npm says enough about a package.json that does not parse.
+        package = read_json(path) if path.suffix == ".json" else load_mapping(path, f)
+        if package and "commitlint" in package:
+            found.append((path, type_enum(as_dict(package["commitlint"]))))
+    return found
+
+
+def check_commit_types(root: Path, f: Findings) -> None:
+    for path, types in commitlint_types(root, f):
         if types is None:
             f.add(
                 path,
@@ -1000,14 +1051,11 @@ def uses_prettier(root: Path) -> bool:
     package = root / "package.json"
     if not package.is_file():
         return False
-    try:
-        data = json.loads(package.read_text())
-    except ValueError:
-        return False
+    data = read_json(package) or {}
     if "prettier" in data:
         return True
     return any(
-        "prettier" in (data.get(field) or {})
+        "prettier" in as_dict(data.get(field))
         for field in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
     )
 

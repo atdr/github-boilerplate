@@ -4,9 +4,11 @@ that shows it. What the template must pass is in test_boilerplate.py."""
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -121,3 +123,72 @@ def test_a_wrong_type_never_crashes_the_checker(tmp_path, path, text, wrong):
     write(tmp_path, "uv.lock", "")
     write(tmp_path, path, text.replace("WRONG", wrong) + "\n")
     checker.run(tmp_path)
+
+
+# --- commit-types ---------------------------------------------------------------
+
+SCRIPTS = [
+    f"{name}.{extension}"
+    for name in (".commitlintrc", "commitlint.config")
+    for extension in ("js", "cjs", "mjs", "ts", "cts", "mts")
+]
+
+
+def commitlint(types: list[str]) -> dict:
+    return {"extends": ["x"], "rules": {"type-enum": [2, "always", types]}}
+
+
+def commit_type_findings(root: Path, path: str, text: str) -> list[str]:
+    write(root, path, text)
+    return [f for f in found(root, "commit-types") if f.startswith(f"{path}: ")]
+
+
+@pytest.mark.parametrize("path", SCRIPTS)
+def test_reads_the_type_list_of_every_commitlint_script(tmp_path, path):
+    good = f"export default {json.dumps(commitlint(checker.COMMIT_TYPES))}\n"
+    assert commit_type_findings(tmp_path, path, good) == []
+    assert commit_type_findings(tmp_path, path, good.replace('"perf", ', ""))
+
+
+@pytest.mark.parametrize("types, passes", [(checker.COMMIT_TYPES, True), (["feat", "fix"], False)])
+@pytest.mark.parametrize(
+    "path, render",
+    [
+        (".commitlintrc", yaml.safe_dump),
+        (".commitlintrc", lambda config: json.dumps(config, indent="\t")),
+        (".commitlintrc.json", json.dumps),
+        (".commitlintrc.yaml", yaml.safe_dump),
+        (".commitlintrc.yml", yaml.safe_dump),
+        ("package.json", lambda config: json.dumps({"commitlint": config})),
+        ("package.yaml", lambda config: yaml.safe_dump({"commitlint": config})),
+    ],
+)
+def test_reads_the_type_list_of_every_commitlint_data_file(tmp_path, path, render, types, passes):
+    assert (commit_type_findings(tmp_path, path, render(commitlint(types))) == []) is passes
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        {},
+        {"type-enum": [0]},
+        {"type-enum": [0, "always", checker.COMMIT_TYPES]},
+        {"type-enum": [2, "never", checker.COMMIT_TYPES]},
+        {"type-enum": "feat"},
+        None,
+    ],
+)
+def test_catches_a_commitlintrc_that_sets_no_type_list(tmp_path, rules):
+    (finding,) = commit_type_findings(tmp_path, ".commitlintrc.json", json.dumps({"rules": rules}))
+    assert "set a type-enum rule" in finding
+
+
+def test_package_json_without_a_commitlint_key_is_left_alone(tmp_path):
+    assert commit_type_findings(tmp_path, "package.json", '{"name": "x"}') == []
+    assert commit_type_findings(tmp_path, "package.json", "{broken") == []
+
+
+def test_reports_a_commitlintrc_it_cannot_read(tmp_path):
+    assert commit_type_findings(tmp_path, ".commitlintrc.json", "{broken")
+    write(tmp_path, ".commitlintrc", "a: [1\n")
+    assert len(found(tmp_path, "yaml")) == 1

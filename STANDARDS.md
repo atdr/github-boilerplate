@@ -268,9 +268,9 @@ does not own, not for a rule it would rather not follow.
 
 ### Files the check cannot read [yaml]
 
-A workflow, Dependabot, pre-commit or Codecov file that does not parse as YAML,
-or whose top level is not a mapping, is a finding of its own. None of the other
-rules look inside it, and every other file is still checked.
+A workflow, Dependabot, pre-commit, Codecov or YAML commitlint file that does
+not parse, or whose top level is not a mapping, is a finding of its own. None of
+the other rules look inside it, and every other file is still checked.
 
 **Why:** the tool that owns the file would reject it too, often without a check
 that says so. The check used to stop with a traceback at the first such file and
@@ -284,6 +284,10 @@ type further down is passed over, and actionlint or the tool itself reports it.
 `feat fix perf refactor test docs chore ci`, everywhere: commitlint, the
 pre-commit hook, the PR title check. `conventional.yml` holds the list;
 `check-conventions.py` holds the same list and fails any config that disagrees.
+It reads every file commitlint finds by itself: `commitlint.config.*`,
+`.commitlintrc` and `.commitlintrc.*`, and a `commitlint` key in `package.json`
+or `package.yaml`. A type list that a config only inherits through `extends`, or
+builds in code, reads as not set.
 
 **Why:** philipsair and buzz-me-in both left out `perf`, which release-please
 shows in the changelog. `config-conventional`'s own default allows `build`,
