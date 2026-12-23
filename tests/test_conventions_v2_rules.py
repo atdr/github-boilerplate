@@ -315,3 +315,26 @@ def test_a_job_that_a_listed_job_needs_is_never_exempt(tmp_path, test_needs):
     assert gate_findings(tmp_path, needs) == []
     (finding,) = gate_findings(tmp_path, needs, test_needs=test_needs)
     assert "'plan' is for a job that test needs" in finding
+
+
+# --- workflow-permissions ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "permissions, passes",
+    [
+        ("permissions: {}", True),
+        ("permissions: {contents: read}", True),
+        ("permissions: {contents: read, pull-requests: read, issues: none}", True),
+        ("env: {}", False),
+        ("permissions:", False),
+        ("permissions: read-all", False),
+        ("permissions: write-all", False),
+        ("permissions: {contents: write}", False),
+        ("permissions: {contents: read, id-token: write}", False),
+    ],
+)
+def test_top_level_permissions_only_read(tmp_path, permissions, passes):
+    job = "jobs: {a: {permissions: {contents: write}}}"
+    write(tmp_path, ".github/workflows/w.yml", f"{permissions}\n{job}\n")
+    assert (found(tmp_path, "workflow-permissions") == []) is passes

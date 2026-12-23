@@ -765,11 +765,17 @@ def check_workflows(root: Path, f: Findings) -> None:
                 f"found {workflow.get('name')!r}; describe the job instead",
             )
 
-        if "permissions" not in workflow:
+        # Every job without its own block gets these, one added later included.
+        permissions = workflow.get("permissions")
+        if not isinstance(permissions, dict) or any(
+            access not in ("read", "none") for access in permissions.values()
+        ):
             f.add(
                 path,
                 "workflow-permissions",
-                "set top-level permissions (contents: read, or {}) and widen them per job",
+                "set top-level permissions to {} or to named scopes at read, and grant a write "
+                "on the job that needs it, "
+                + (f"found {permissions!r}" if "permissions" in workflow else "found none"),
             )
 
         for job_id, job in jobs.items():

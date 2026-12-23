@@ -88,9 +88,18 @@ of its own; the called workflow's jobs carry it.
 
 ### Permissions [workflow-permissions]
 
-Top-level `permissions:` is `contents: read`, or `{}` where every job states its
-own. Jobs widen it only for what they do. A publishing job never holds a
-writable `contents` token.
+Every workflow sets top-level `permissions:`, either to `{}` where every job
+states its own, or to named scopes that are each `read` or `none`
+(`contents: read`, and `pull-requests: read` where a job needs it too). A write
+is granted on the job that uses it, never at the top level, and neither
+`write-all` nor `read-all` is accepted. A publishing job never holds a writable
+`contents` token.
+
+**Why:** the top level reaches every job without a block of its own, including
+one added later by someone who never looks up there. A missing key leaves the
+token to the repo's default, and `read-all` hands over scopes nobody chose. A
+job's block replaces the top level whole, so moving a write down means listing
+that job's reads beside it.
 
 ### Concurrency [concurrency]
 
