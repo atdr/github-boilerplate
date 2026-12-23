@@ -41,6 +41,7 @@ RULES = {
     "dependabot-prefix",
     "dependabot-security-group",
     "dependabot-uv",
+    "gate-needs",
     "gitattributes",
     "job-timeout",
     "markdown-formatter",
@@ -663,6 +664,83 @@ def mints_credentials(permissions) -> bool:
     return isinstance(permissions, dict) and permissions.get("id-token") == "write"
 
 
+# The one expression configure.sh reads in a gate's name (STANDARDS.md, Gates).
+NAME_BY_EVENT = re.compile(
+    r"\$\{\{\s*github\.event_name\s*==\s*'pull_request'\s*"
+    r"&&\s*'([^']+)'\s*\|\|\s*'[^']+'\s*\}\}"
+)
+
+
+def job_name(job: dict) -> str:
+    """The name a job reports on a pull request."""
+    name = str(job.get("name", ""))
+    by_event = NAME_BY_EVENT.fullmatch(name.strip())
+    return by_event[1] if by_event else name
+
+
+def job_needs(job: dict) -> set[str]:
+    needs = job.get("needs")
+    return {needs} if isinstance(needs, str) else set(map(str, as_list(needs)))
+
+
+def gate_exemptions(path: Path, gate: str) -> list[tuple[str, str]]:
+    """The (job id, reason) of each `# gate-exempt:` line in the comment
+    directly above the gate's `needs:`. Parsing drops comments, so the YAML node
+    says which line that is and the text says what is above it."""
+    text = path.read_text()
+    node = yaml.compose(text, Loader=yaml.SafeLoader)
+    line = 0
+    for wanted in ("jobs", gate, "needs"):
+        pairs = node.value if isinstance(node, yaml.MappingNode) else []
+        found = [pair for pair in pairs if pair[0].value == wanted]
+        if not found:
+            return []
+        key, node = found[0]
+        line = key.start_mark.line
+    lines = text.splitlines()
+    exemptions = []
+    while line and lines[line - 1].lstrip().startswith("#"):
+        line -= 1
+        comment = lines[line].strip().lstrip("#").strip()
+        if comment.startswith("gate-exempt:"):
+            job_id, _, reason = comment.removeprefix("gate-exempt:").partition(":")
+            exemptions.append((job_id.strip(), reason.strip()))
+    return exemptions[::-1]
+
+
+def check_gate(path: Path, jobs: dict[str, dict], f: Findings) -> None:
+    for gate, job in jobs.items():
+        if job_name(job) != f"{path.stem} gate":
+            continue
+        needs = job_needs(job)
+        exemptions = gate_exemptions(path, gate)
+        missing = jobs.keys() - {gate} - needs - {job_id for job_id, _ in exemptions}
+        if missing:
+            f.add(
+                path,
+                "gate-needs",
+                f"job {gate!r} must list {', '.join(sorted(missing))} in needs, or it can fail "
+                "without blocking a merge; a job that only reports may instead be recorded as "
+                "'# gate-exempt: <job id>: <reason>' directly above needs",
+            )
+        for job_id, reason in exemptions:
+            needed_by = sorted(n for n in needs & jobs.keys() if job_id in job_needs(jobs[n]))
+            if job_id not in jobs or job_id == gate:
+                problem = "names no other job in this workflow"
+            elif job_id in needs:
+                problem = "is for a job that needs already lists; remove one of the two"
+            elif needed_by:
+                problem = (
+                    f"is for a job that {', '.join(needed_by)} needs: when it fails that job is "
+                    "skipped, which the gate accepts, so list it in needs"
+                )
+            elif not reason:
+                problem = "gives no reason; write '# gate-exempt: <job id>: <reason>'"
+            else:
+                continue
+            f.add(path, "gate-needs", f"gate-exempt {job_id!r} {problem}")
+
+
 def check_workflows(root: Path, f: Findings) -> None:
     workflows = root / ".github" / "workflows"
     if not workflows.is_dir():
@@ -758,6 +836,8 @@ def check_workflows(root: Path, f: Findings) -> None:
                         f"{command!r}; build in a job without "
                         "it, upload the result, and only publish here",
                     )
+
+        check_gate(path, {str(job_id): job for job_id, job in jobs.items()}, f)
 
         # A types override would split the one commit type list in two.
         for job_id, job in jobs.items():

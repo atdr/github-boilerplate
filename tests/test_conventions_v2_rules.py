@@ -219,3 +219,99 @@ def test_every_dependabot_entry_needs_a_cooldown_that_waits(tmp_path, cooldown, 
     findings = found(tmp_path, "dependabot-cooldown")
     assert (findings == []) is passes
     assert all(" npm: " in finding for finding in findings)
+
+
+# --- gate-needs -------------------------------------------------------------------
+
+BY_EVENT = "${{ github.event_name == 'pull_request' && 'ci gate' || 'ci gate (not the pull request run)' }}"
+
+
+def gate_findings(root: Path, needs: str, name: str = "ci gate", test_needs: str = "[]"):
+    """The findings on a ci.yml with jobs plan, test and coverage and this gate."""
+    write(
+        root,
+        ".github/workflows/ci.yml",
+        "name: ci\non: pull_request\njobs:\n"
+        f"  plan: {{}}\n  test: {{needs: {test_needs}}}\n  coverage: {{}}\n"
+        f"  gate:\n    name: {name}\n{needs}",
+    )
+    return found(root, "gate-needs")
+
+
+ALL = "    needs: [plan, test, coverage]\n"
+TWO = "    needs: [plan, test]\n"
+EXEMPT = "    # gate-exempt: coverage: reports only\n"
+
+
+@pytest.mark.parametrize("name", ["ci gate", BY_EVENT])
+def test_a_gate_must_need_every_other_job(tmp_path, name):
+    assert gate_findings(tmp_path, ALL, name) == []
+    (finding,) = gate_findings(tmp_path, TWO, name)
+    assert "must list coverage in needs" in finding
+    (finding,) = gate_findings(tmp_path, "    needs: plan\n", name)
+    assert "must list coverage, test in needs" in finding
+    (finding,) = gate_findings(tmp_path, "    steps: []\n", name)
+    assert "must list coverage, plan, test in needs" in finding
+
+
+def test_a_job_that_is_not_the_gate_needs_nothing(tmp_path):
+    assert gate_findings(tmp_path, TWO, "something else") == []
+
+
+def test_needs_may_be_a_string(tmp_path):
+    write(
+        tmp_path,
+        ".github/workflows/ci.yml",
+        "jobs:\n  test: {}\n  gate: {name: ci gate, needs: test}\n",
+    )
+    assert found(tmp_path, "gate-needs") == []
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        EXEMPT,
+        "    # Why the gate is so.\n" + EXEMPT + "    # And more.\n",
+        "    # gate-exempt: coverage: codecov: informational\n",
+    ],
+)
+def test_a_recorded_exemption_lets_a_job_out_of_the_gate(tmp_path, above):
+    assert gate_findings(tmp_path, above + TWO) == []
+
+
+@pytest.mark.parametrize(
+    "needs",
+    [
+        EXEMPT + "\n" + TWO,
+        EXEMPT + "    timeout-minutes: 5\n" + TWO,
+        TWO + EXEMPT,
+        "    # coverage only reports\n" + TWO,
+    ],
+)
+def test_an_exemption_counts_only_directly_above_needs(tmp_path, needs):
+    (finding,) = gate_findings(tmp_path, needs)
+    assert "must list coverage" in finding
+
+
+@pytest.mark.parametrize(
+    "above, needs, problem",
+    [
+        ("    # gate-exempt: coverage\n", TWO, "'coverage' gives no reason"),
+        ("    # gate-exempt: coverage:\n", TWO, "'coverage' gives no reason"),
+        ("    # gate-exempt: lint: gone\n", ALL, "'lint' names no other job"),
+        ("    # gate-exempt: gate: itself\n", ALL, "'gate' names no other job"),
+        ("    # gate-exempt:\n", ALL, "'' names no other job"),
+        (EXEMPT, ALL, "'coverage' is for a job that needs already lists"),
+    ],
+)
+def test_a_faulty_exemption_is_a_finding(tmp_path, above, needs, problem):
+    (finding,) = gate_findings(tmp_path, above + needs)
+    assert problem in finding
+
+
+@pytest.mark.parametrize("test_needs", ["plan", "[plan]"])
+def test_a_job_that_a_listed_job_needs_is_never_exempt(tmp_path, test_needs):
+    needs = "    # gate-exempt: plan: decides\n    needs: [test, coverage]\n"
+    assert gate_findings(tmp_path, needs) == []
+    (finding,) = gate_findings(tmp_path, needs, test_needs=test_needs)
+    assert "'plan' is for a job that test needs" in finding

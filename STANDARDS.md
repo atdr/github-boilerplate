@@ -118,7 +118,7 @@ writable `contents` token.
   default branch's name in `DEFAULT_BRANCH`; run by hand, the check assumes
   `main`.
 
-### Gates
+### Gates [gate-needs]
 
 Each caller workflow ends in one gate job (`ci gate`, `checks gate`,
 `pull-request gate`) that `needs:` every other job and fails unless each one
@@ -177,6 +177,13 @@ accepts `skipped`. What the gate must still guarantee is that it fails when the
 job deciding what runs did not succeed, because every job after it then reports
 `skipped`. So the deciding job is always listed and never has an `if:` that can
 skip it, and no job that a listed job `needs:` is ever exempt.
+
+The check looks for a job named `<filename stem> gate`, plain or in the form by
+event above, and compares its `needs:` with the workflow's other jobs. An
+exemption with no reason fails, as does one for a job that does not exist, that
+`needs:` lists anyway, or that a listed job needs. It does not see a gate under
+any other name, and it cannot tell whether the deciding job has an `if:` that
+skips it, or whether a reason is a good one.
 
 ### Required checks must actually run
 
