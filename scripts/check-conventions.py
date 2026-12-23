@@ -47,6 +47,7 @@ RULES = {
     "markdown-formatter",
     "placeholders",
     "publish-build",
+    "pull-request-target",
     "release-please",
     "workflow-name",
     "workflow-permissions",
@@ -741,6 +742,96 @@ def check_gate(path: Path, jobs: dict[str, dict], f: Findings) -> None:
             f.add(path, "gate-needs", f"gate-exempt {job_id!r} {problem}")
 
 
+# A whole ${{ }} expression. A quote opens a string, which may hold a }}.
+EXPRESSION = re.compile(r"\$\{\{((?:'[^']*'|[^'}]|\}(?!\}))*)\}\}")
+# What names a pull request's own code: its head, its merge commit, or either
+# through refs/pull/N, which git also takes as pull/N/head.
+PR_CODE = re.compile(
+    r"\bgithub\.head_ref\b"
+    r"|\bgithub\.event\.pull_request\.(?:head|merge_commit_sha)\b"
+    r"|refs/pull/"
+    r"|(?:^|[/:+'])pull/(?:\d|[^/]+/(?:head|merge)\b)",
+    re.IGNORECASE,
+)
+PR_MARKER = "refs/pull/0/head"
+SHELL_VARIABLE = re.compile(r"\$(?:\{(\w+)[^}]*\}|(\w+))")
+# git's subcommands that put another commit's files in place, or fetch them.
+GIT_CHECKOUTS = {"checkout", "clone", "fetch", "merge", "pull", "reset", "switch", "worktree"}
+GIT_VALUES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+GH_VALUES = {"-R", "--repo"}
+
+
+def fill_expressions(text: str, env: dict[str, str]) -> str:
+    """Text with each ${{ }} replaced by one word: PR_MARKER where it gives the
+    pull request's code, itself or through env, and 0 where it does not."""
+
+    def fill(match: re.Match) -> str:
+        code = re.sub(r"\[\s*'([^']*)'\s*\]", r".\1", match[1])
+        code = re.sub(r"\benv\.([\w-]+)", lambda name: env.get(name[1], ""), code)
+        return PR_MARKER if PR_CODE.search(code) else "0"
+
+    return EXPRESSION.sub(fill, text)
+
+
+def with_env(outer: dict[str, str], block: dict) -> dict[str, str]:
+    """The environment inside a workflow, job or step: the outer one and its own."""
+    own = as_dict(block.get("env"))
+    return outer | {str(key): fill_expressions(str(value), outer) for key, value in own.items()}
+
+
+def pr_checkout_command(script: str, env: dict[str, str]) -> str | None:
+    """The first command in a script that fetches or checks out a pull request."""
+    for command in shell_commands(fill_expressions(script, env)):
+        words = skip_prefix(
+            [
+                SHELL_VARIABLE.sub(lambda name: env.get(name[1] or name[2], name[0]), word)
+                for word in command
+            ]
+        )
+        if not words:
+            continue
+        name, args = os.path.basename(words[0]), words[1:]
+        if name == "gh":
+            args = args[_options_end(args, GH_VALUES) :]
+            if args[:1] == ["pr"]:
+                args = args[1 + _options_end(args[1:], GH_VALUES) :]
+                if args[:1] == ["checkout"]:
+                    return "gh pr checkout"
+            elif args[:1] == ["co"]:  # an alias gh ships with
+                return "gh co"
+        elif name == "git":
+            args = args[_options_end(args, GIT_VALUES) :]
+            if args and args[0] in GIT_CHECKOUTS and any(map(PR_CODE.search, args[1:])):
+                return f"git {args[0]}"
+    return None
+
+
+def check_pull_request_target(path: Path, workflow: dict, jobs: dict, f: Findings) -> None:
+    if "pull_request_target" not in triggers(workflow):
+        return
+    # The runner sets this one itself.
+    workflow_env = with_env({"GITHUB_HEAD_REF": PR_MARKER}, workflow)
+    for job_id, job in jobs.items():
+        job_env = with_env(workflow_env, job)
+        for step in dicts_in(job.get("steps")):
+            env = with_env(job_env, step)
+            found = pr_checkout_command(str(step.get("run", "")), env)
+            if str(step.get("uses", "")).lower().startswith("actions/checkout@"):
+                for key, value in as_dict(step.get("with")).items():
+                    if str(key).lower() in ("ref", "repository") and PR_CODE.search(
+                        fill_expressions(str(value), env)
+                    ):
+                        found = f"actions/checkout with {key}: {value}"
+            if found:
+                f.add(
+                    path,
+                    "pull-request-target",
+                    f"job {job_id!r} gets the pull request's code ({found}), but "
+                    "pull_request_target runs with this repo's secrets and write token; "
+                    "do that part in a pull_request workflow",
+                )
+
+
 def check_workflows(root: Path, f: Findings) -> None:
     workflows = root / ".github" / "workflows"
     if not workflows.is_dir():
@@ -844,6 +935,8 @@ def check_workflows(root: Path, f: Findings) -> None:
                     )
 
         check_gate(path, {str(job_id): job for job_id, job in jobs.items()}, f)
+
+        check_pull_request_target(path, workflow, jobs, f)
 
         # A types override would split the one commit type list in two.
         for job_id, job in jobs.items():

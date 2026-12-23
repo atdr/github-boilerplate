@@ -338,3 +338,93 @@ def test_top_level_permissions_only_read(tmp_path, permissions, passes):
     job = "jobs: {a: {permissions: {contents: write}}}"
     write(tmp_path, ".github/workflows/w.yml", f"{permissions}\n{job}\n")
     assert (found(tmp_path, "workflow-permissions") == []) is passes
+
+
+# --- pull-request-target ----------------------------------------------------------
+
+
+def target_findings(root: Path, step: dict, on="pull_request_target", env=None, job_env=None):
+    workflow = {"on": on, "env": env or {}, "jobs": {"a": {"env": job_env or {}, "steps": [step]}}}
+    write(root, ".github/workflows/w.yml", yaml.safe_dump(workflow))
+    return found(root, "pull-request-target")
+
+
+def checkout(**inputs) -> dict:
+    return {"uses": "actions/checkout@v7", "with": inputs}
+
+
+HEAD = "${{ github.event.pull_request.head.sha }}"
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        checkout(ref=HEAD),
+        checkout(ref="${{ github.event.pull_request.head.ref }}"),
+        checkout(ref="${{ github.event['pull_request']['head']['sha'] }}"),
+        checkout(ref="${{ github.head_ref }}"),
+        checkout(ref="${{ github.head_ref || github.ref }}"),
+        checkout(ref="${{github.HEAD_REF}}"),
+        checkout(ref="${{ github.event.pull_request.merge_commit_sha }}"),
+        checkout(ref="refs/pull/${{ github.event.number }}/merge"),
+        checkout(ref="${{ format('refs/pull/{0}/merge', github.event.number) }}"),
+        checkout(ref="pull/${{ github.event.number }}/head"),
+        checkout(Repository="${{ github.event.pull_request.head.repo.full_name }}"),
+        {"uses": "Actions/Checkout@v7", "with": {"ref": HEAD}},
+        {"run": "gh pr checkout 5"},
+        {"run": "if gh -R o/r pr checkout ${{ github.event.number }}; then make; fi"},
+        {"run": "gh co 5"},
+        {"run": "git fetch origin refs/pull/5/head"},
+        {"run": "git fetch origin +refs/pull/${{ github.event.number }}/merge:pr"},
+        {"run": "git fetch origin pull/$NUMBER/head:pr && git checkout pr"},
+        {"run": "git -C repo pull origin '${{ github.head_ref }}'"},
+        {"run": "git checkout ${{ github.event.pull_request.head.sha || 'x' }}"},
+        {"run": 'git switch "$GITHUB_HEAD_REF"'},
+        {"run": 'x=$(git fetch origin "$REF")', "env": {"REF": HEAD}},
+        {"run": "git reset --hard ${REF}", "env": {"REF": HEAD}},
+        {"run": "git checkout ${{ env.REF }}", "env": {"REF": HEAD}},
+    ],
+)
+def test_catches_a_pull_request_checked_out_with_the_repos_token(tmp_path, step):
+    assert len(target_findings(tmp_path, step)) == 1
+    assert target_findings(tmp_path, step, on="pull_request") == []
+
+
+@pytest.mark.parametrize("on", [["push", "pull_request_target"], {"pull_request_target": None}])
+def test_reads_every_form_of_trigger(tmp_path, on):
+    assert target_findings(tmp_path, checkout(ref=HEAD), on=on)
+
+
+def test_follows_a_ref_through_the_environment(tmp_path):
+    step = checkout(ref="${{ env.REF }}")
+    assert target_findings(tmp_path, step, env={"REF": HEAD})
+    assert target_findings(tmp_path, step, job_env={"REF": HEAD})
+    # The nearest one wins, and one may be set from another.
+    assert target_findings(tmp_path, step, env={"REF": HEAD}, job_env={"REF": "main"}) == []
+    assert target_findings(tmp_path, step, env={"X": HEAD}, job_env={"REF": "${{ env.X }}"})
+    assert target_findings(tmp_path, step) == []
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"uses": "actions/checkout@v7"},
+        checkout(ref="${{ github.base_ref }}"),
+        checkout(ref="${{ github.event.pull_request.base.sha }}"),
+        checkout(ref="${{ github.event.repository.default_branch }}", path="pull/head"),
+        {"uses": "actions/labeler@v6", "with": {"ref": HEAD}},
+        {"run": "echo git checkout ${{ github.head_ref }}"},
+        {"run": "# git fetch origin refs/pull/5/head"},
+        {"run": "cat <<'EOF'\ngh pr checkout 5\nEOF"},
+        {
+            "run": 'gh pr merge --auto "$URL"',
+            "env": {"URL": "${{ github.event.pull_request.url }}"},
+        },
+        {"run": "gh pr view 5 && gh pr comment 5 --body checkout"},
+        {"run": 'git fetch origin "$BASE"', "env": {"BASE": "${{ github.base_ref }}", "H": HEAD}},
+        {"run": "git checkout main -- docs/pull/requests.md"},
+        {"run": "git log ${{ github.head_ref }}"},
+    ],
+)
+def test_allows_what_leaves_the_pull_request_alone(tmp_path, step):
+    assert target_findings(tmp_path, step) == []

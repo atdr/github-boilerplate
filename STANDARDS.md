@@ -101,6 +101,28 @@ token to the repo's default, and `read-all` hands over scopes nobody chose. A
 job's block replaces the top level whole, so moving a write down means listing
 that job's reads beside it.
 
+### `pull_request_target` never checks out the PR [pull-request-target]
+
+A workflow that runs on `pull_request_target` never fetches or checks out the
+pull request's code. A plain `actions/checkout` there gets the base branch and
+is fine.
+
+**Why:** that event runs with the repo's secrets and a token that may write,
+whoever opened the PR, forks included. Once the PR's files are on disk, a build,
+an install script or a test config from them runs with those too. The template's
+`auto-merge.yml` runs on this event and is safe only because it checks out
+nothing.
+
+The check catches `actions/checkout` with a `ref` or `repository` from the PR
+(its head, `github.head_ref`, its merge commit, `refs/pull/`), and in a `run:`
+script `gh pr checkout` and the git commands that fetch or check out such a ref.
+It follows a ref passed through `env:`. It does not see one that comes from a
+step's or job's output, a workflow input, or a variable the script sets, nor a
+download by other means (`curl`, `gh api`, an artifact), nor what a script,
+another action or a called workflow does. It ignores `if:`, so a workflow on
+both events is judged as if every step ran on both: split it. `workflow_run` has
+the same danger and is not checked.
+
 ### Concurrency [concurrency]
 
 - **CI:** cancel superseded runs on pull requests only:
