@@ -506,7 +506,9 @@ def test_an_exemption_that_matches_nothing_is_mentioned_without_failing(repo, ca
     assert out.endswith("\nAll conventions met.\n")
 
 
-def test_output_without_an_exemption_file_is_the_findings_alone(tmp_path, capsys):
+def test_output_without_an_exemption_file_is_the_findings_alone(tmp_path, capsys, monkeypatch):
+    # CI sets it, and the checker then prints annotations.
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     apply("core", tmp_path)
     assert checker.main(["", str(tmp_path)]) == 0
     assert capsys.readouterr().out == "All conventions met.\n"
