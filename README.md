@@ -42,8 +42,21 @@ scripts/apply.sh node ~/dev/my-package --diff
 ```
 
 The caller workflows and configs are copied, not pinned, so a template change
-reaches a repo only when you copy it across. Run `--diff` from a checkout of the
-release the repo pins, or of the latest, to see what to bring over.
+reaches a repo only when you copy it across. To see what to bring over, compare
+the repo, as a directory or as `owner/repo` on GitHub, with the release it pins:
+
+```bash
+scripts/template-drift.sh atdr/my-package
+```
+
+It changes nothing. It lists the copied files that differ from the template at
+that release, then the files a move to your checkout of this repo needs copied,
+marking those a plain copy would overwrite local edits in. `--diff` adds the
+differences themselves. `--overlay` and `--at` name the overlay and the release
+where the repo's workflows do not. With `--at` an older release, a file listed
+as `copy` is an untouched old copy, not an edited one. It exits 0 when nothing
+differs from the pinned release, 1 when something does, 2 on a usage error and 3
+when it could not compare.
 
 For a new LaTeX document, start from
 [atdr/latex-boilerplate](https://github.com/atdr/latex-boilerplate) ("Use this
