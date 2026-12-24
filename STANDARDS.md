@@ -88,9 +88,51 @@ of its own; the called workflow's jobs carry it.
 
 ### Permissions [workflow-permissions]
 
-Top-level `permissions:` is `contents: read`, or `{}` where every job states its
-own. Jobs widen it only for what they do. A publishing job never holds a
-writable `contents` token.
+Every workflow sets top-level `permissions:`, either to `{}` where every job
+states its own, or to named scopes that are each `read` or `none`
+(`contents: read`, and `pull-requests: read` where a job needs it too). A write
+is granted on the job that uses it, never at the top level, and neither
+`write-all` nor `read-all` is accepted. A publishing job never holds a writable
+`contents` token.
+
+**Why:** the top level reaches every job without a block of its own, including
+one added later by someone who never looks up there. A missing key leaves the
+token to the repo's default, and `read-all` hands over scopes nobody chose. A
+job's block replaces the top level whole, so moving a write down means listing
+that job's reads beside it.
+
+### `pull_request_target` never checks out the PR [pull-request-target]
+
+A workflow that runs on `pull_request_target` never fetches or checks out the
+pull request's code. A plain `actions/checkout` there gets the base branch and
+is fine.
+
+**Why:** that event runs with the repo's secrets and a token that may write,
+whoever opened the PR, forks included. Once the PR's files are on disk, a build,
+an install script or a test config from them runs with those too. The template's
+`auto-merge.yml` runs on this event and is safe only because it checks out
+nothing.
+
+The check catches `actions/checkout` with a `ref` or `repository` from the PR
+(its head, `github.head_ref`, its merge commit, `refs/pull/`), and in a `run:`
+script `gh pr checkout` and the git commands that fetch or check out such a ref.
+It follows a ref passed through `env:`. It does not see one that comes from a
+step's or job's output, a workflow input, or a variable the script sets, nor a
+download by other means (`curl`, `gh api`, an artifact), nor what a script,
+another action or a called workflow does. It ignores `if:`, so a workflow on
+both events is judged as if every step ran on both: split it. `workflow_run` has
+the same danger and is not checked.
+
+### Status functions only in `if:` [status-functions]
+
+`always()`, `cancelled()`, `success()` and `failure()` are used only in a job's
+`if:` or a step's `if:`. To use the outcome anywhere else, read `job.status`,
+`needs.<job>.result` or `steps.<id>.outcome`.
+
+**Why:** in any other expression (an `env:` value, a `with:` input, a `run:`
+script) GitHub rejects the whole file. No job starts, so no check reports, and
+the file still parses as YAML. The words themselves are free outside `${{ }}`
+and in an expression's quoted strings.
 
 ### Concurrency [concurrency]
 
@@ -118,7 +160,7 @@ writable `contents` token.
   default branch's name in `DEFAULT_BRANCH`; run by hand, the check assumes
   `main`.
 
-### Gates
+### Gates [gate-needs]
 
 Each caller workflow ends in one gate job (`ci gate`, `checks gate`,
 `pull-request gate`) that `needs:` every other job and fails unless each one
@@ -177,6 +219,13 @@ accepts `skipped`. What the gate must still guarantee is that it fails when the
 job deciding what runs did not succeed, because every job after it then reports
 `skipped`. So the deciding job is always listed and never has an `if:` that can
 skip it, and no job that a listed job `needs:` is ever exempt.
+
+The check looks for a job named `<filename stem> gate`, plain or in the form by
+event above, and compares its `needs:` with the workflow's other jobs. An
+exemption with no reason fails, as does one for a job that does not exist, that
+`needs:` lists anyway, or that a listed job needs. It does not see a gate under
+any other name, and it cannot tell whether the deciding job has an `if:` that
+skips it, or whether a reason is a good one.
 
 ### Required checks must actually run
 
@@ -277,6 +326,17 @@ problems in itself.
 findings, which hid the ones worth fixing. An exemption is for a file the repo
 does not own, not for a rule it would rather not follow.
 
+### Files the check cannot read [yaml]
+
+A workflow, Dependabot, pre-commit, Codecov or YAML commitlint file that does
+not parse, or whose top level is not a mapping, is a finding of its own. None of
+the other rules look inside it, and every other file is still checked.
+
+**Why:** the tool that owns the file would reject it too, often without a check
+that says so. The check used to stop with a traceback at the first such file and
+report nothing about the rest. It is not a schema check: an entry of the wrong
+type further down is passed over, and actionlint or the tool itself reports it.
+
 ## Commits, PRs and releases
 
 ### One commit type list [commit-types]
@@ -284,6 +344,10 @@ does not own, not for a rule it would rather not follow.
 `feat fix perf refactor test docs chore ci`, everywhere: commitlint, the
 pre-commit hook, the PR title check. `conventional.yml` holds the list;
 `check-conventions.py` holds the same list and fails any config that disagrees.
+It reads every file commitlint finds by itself: `commitlint.config.*`,
+`.commitlintrc` and `.commitlintrc.*`, and a `commitlint` key in `package.json`
+or `package.yaml`. A type list that a config only inherits through `extends`, or
+builds in code, reads as not set.
 
 **Why:** philipsair and buzz-me-in both left out `perf`, which release-please
 shows in the changelog. `config-conventional`'s own default allows `build`,
@@ -461,6 +525,16 @@ read `vars` but not `secrets`.
   unused: atdr.uk kept its v1.1.0 pins through three releases this way. When
   setting up a fork, enable it, then click Check for updates to confirm a job
   runs.
+
+- **Every entry sets a `cooldown`** [dependabot-cooldown], `default-days: 3` in
+  the template. Auto-merge rests on it: a compromised release is usually found
+  and pulled within days, and without the wait it would have merged itself by
+  then. Dependabot now waits three days by default, but that is GitHub's to
+  change, so the file says it. A cooldown that only has an `exclude` counts,
+  since it shows the wait was considered; an empty one does not, nor one that
+  sets the default, minor or patch days to 0, which switches the wait off. The
+  check does not judge how long the wait is, or what `include` and `exclude`
+  leave out of it. Security updates have no cooldown.
 
 - **Never group security updates** [dependabot-security-group]. In philipsair a
   security group filtered a high advisory out of its own job and still reported

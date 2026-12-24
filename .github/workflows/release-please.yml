@@ -9,9 +9,7 @@ on:
   schedule:
     - cron: "47 4 * * *"
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 # Queued, never cancelled: a release stopped halfway can leave a tag without
 # its GitHub Release.
@@ -24,6 +22,9 @@ jobs:
     name: maintain the release PR
     timeout-minutes: 10
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       # Merging the release PR tags vX.Y.Z, which callers pin their reusable
       # workflows to. The same PR rewrites the pins inside template/ (the
