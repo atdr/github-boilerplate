@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/atdr/github-boilerplate/compare/v1.7.0...v2.0.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **python-ci:** a caller relying on the default `python-versions` list now also tests 3.15, and can pass its own `python-versions` to opt out.
+
+### Features
+
+* **python-ci:** test Python 3.15 by default ([a31eb59](https://github.com/atdr/github-boilerplate/commit/a31eb597f74a5a0cb2707c41891ecee27b2b73a6))
+
 ## [1.7.0](https://github.com/atdr/github-boilerplate/compare/v1.6.0...v1.7.0) (2026-12-23)
 
 
