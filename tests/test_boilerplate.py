@@ -339,6 +339,30 @@ def test_catches_a_releasing_dev_dependency_prefix(repo):
     assert "dependabot-prefix" in rules(repo)
 
 
+@pytest.mark.parametrize(
+    "group, message, passes",
+    [
+        ("pins", {"prefix": "fix(deps)", "prefix-development": "chore(deps)"}, True),
+        ("pins", {"prefix-development": "chore(deps)"}, False),
+        ("pins", {"prefix": "fix(deps)", "prefix-development": "fix(deps)"}, False),
+        ("pins", None, False),
+        # The entry names a group that is not defined.
+        ("other", {"prefix": "fix(deps)", "prefix-development": "chore(deps)"}, False),
+    ],
+)
+def test_a_grouped_entry_takes_its_prefixes_from_the_group(repo, group, message, passes):
+    def join(d):
+        shared = {"schedule": {"interval": "weekly"}}
+        if message is not None:
+            shared["commit-message"] = message
+        d["multi-ecosystem-groups"] = {"pins": shared}
+        entry = {"package-ecosystem": "pip", "directory": "/", "patterns": ["*"]}
+        d["updates"].append({**entry, "multi-ecosystem-group": group})
+
+    edit_yaml(repo / ".github/dependabot.yml", join)
+    assert ("dependabot-prefix" not in rules(repo)) == passes
+
+
 def test_catches_claude_md_as_a_real_file(repo):
     (repo / "CLAUDE.md").unlink()
     (repo / "CLAUDE.md").write_text("split instructions\n")

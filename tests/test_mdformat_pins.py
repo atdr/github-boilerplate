@@ -1,6 +1,7 @@
 """The mdformat pins in the template's pre-commit configs must equal the ones
-CI installs from scripts/requirements-markdown.txt. Dependabot bumps that file
-and nothing else, so without this a local hook and CI format differently."""
+CI installs from scripts/requirements-markdown.txt. Dependabot moves
+both in one PR (the caller-pins group in .github/dependabot.yml); without this,
+a bump to one alone would make a local hook and CI format differently."""
 
 from __future__ import annotations
 

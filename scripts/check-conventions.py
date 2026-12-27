@@ -742,6 +742,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
         return
     config = load_yaml(path) or {}
     updates = config.get("updates") or []
+    shared = config.get("multi-ecosystem-groups") or {}
 
     ecosystems = [u.get("package-ecosystem") for u in updates]
     if "github-actions" not in ecosystems:
@@ -769,7 +770,11 @@ def check_dependabot(root: Path, f: Findings) -> None:
 
     for update in updates:
         ecosystem = update.get("package-ecosystem")
-        message = update.get("commit-message") or {}
+        # Dependabot rejects commit-message on an entry that joins a
+        # multi-ecosystem group; the group sets it for all of its entries.
+        joined = update.get("multi-ecosystem-group")
+        owner = (shared.get(joined) or {}) if joined else update
+        message = owner.get("commit-message") or {}
         if "prefix" not in message:
             f.add(
                 path,
