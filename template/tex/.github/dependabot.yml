@@ -1,0 +1,45 @@
+version: 2
+updates:
+  # Major-tag pins (@v7) absorb minor and patch releases on their own but never
+  # cross a major; this surfaces new majors as PRs. It also bumps the
+  # atdr/github-boilerplate reusable workflows, which are pinned to exact tags.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    # A new release waits out GitHub's default three days before Dependabot
+    # offers it, time for a compromised one to be caught and pulled. atdr's own
+    # actions skip the wait: there is no third party to wait on, and a
+    # boilerplate fix would otherwise reach callers days late.
+    cooldown:
+      default-days: 3
+      exclude:
+        - 'atdr/*'
+    # Dependabot counts each reusable workflow file as its own dependency, so
+    # one boilerplate release would open a PR per pinned file and leave the
+    # pins on mixed versions between merges. Grouped, they move together.
+    groups:
+      github-boilerplate:
+        patterns:
+          - 'atdr/github-boilerplate*'
+  # The mdformat pins in .pre-commit-config.yaml: the hook's `rev`, which
+  # Dependabot names after the repo URL, and its plugins. CI installs its own
+  # copies from the atdr/github-boilerplate release that checks.yml pins, so the
+  # two can differ until the next release arrives. The other hooks are left out:
+  # tex-fmt's `rev` has to equal tex_fmt_version in compile.yml.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    cooldown:
+      default-days: 3
+    allow:
+      - dependency-name: '*mdformat*'
+    groups:
+      mdformat:
+        patterns:
+          - '*mdformat*'

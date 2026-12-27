@@ -413,6 +413,14 @@ read `vars` but not `secrets`.
 - **Group development minor and patch updates.** Production updates stay
   ungrouped, one reviewable PR each.
 
+- **mdformat's hook pins get their own entry** in Python and TeX repos. A
+  boilerplate bump moves the mdformat CI installs but not the copy in
+  `.pre-commit-config.yaml`, so a `pre-commit` entry limited to `*mdformat*`
+  moves that one. The two can differ until the next boilerplate release reaches
+  the repo, which shows up only if both versions format a file differently. A
+  check that failed on any difference would block every boilerplate PR carrying
+  an mdformat bump until someone edited the hook by hand.
+
 - **Patch and minor bumps auto-merge.** `auto-merge.yml` switches on GitHub's
   auto-merge for them, so each lands once every required check passes; majors
   wait for review, and a grouped PR that gains a major after auto-merge was on
