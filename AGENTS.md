@@ -32,7 +32,9 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
   own** (`ci`, `checks`, `pull-request`, `auto-merge`, `release-please`) call
   the reusable ones locally (`uses: ./...`), so a change is exercised here
   before any caller can pin it. `copilot-auto-merge` is a pilot for this repo
-  alone and calls nothing (STANDARDS.md, Copilot auto-merge).
+  alone and calls nothing (STANDARDS.md, Copilot auto-merge). `python-versions`
+  runs monthly, not on pull requests, and fails when `python-ci`'s default
+  version list is out of date (STANDARDS.md, Testing and coverage).
 - `template/core` is copied into every repo, then `template/<overlay>` on top;
   an overlay file replaces the core file at the same path.
 - `scripts/check-conventions.py` enforces the checkable rules in `STANDARDS.md`.

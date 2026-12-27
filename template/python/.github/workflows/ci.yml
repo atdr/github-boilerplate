@@ -23,7 +23,7 @@ jobs:
     uses: atdr/github-boilerplate/.github/workflows/python-ci.yml@v1.7.0 # x-release-please-version
     with:
       # Every version requires-python in pyproject.toml admits.
-      python-versions: '["3.11", "3.12", "3.13", "3.14"]'
+      python-versions: '["3.11", "3.12", "3.13", "3.14", "3.15"]'
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 

@@ -1053,6 +1053,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
     if config is None:
         return
     updates = dicts_in(config.get("updates"))
+    shared = as_dict(config.get("multi-ecosystem-groups"))
 
     ecosystems = [u.get("package-ecosystem") for u in updates]
     if "github-actions" not in ecosystems:
@@ -1087,7 +1088,11 @@ def check_dependabot(root: Path, f: Findings) -> None:
                 f"{ecosystem}: set a cooldown (default-days: 3), and no days of 0, so a "
                 "compromised release can be pulled before it merges itself",
             )
-        message = as_dict(update.get("commit-message"))
+        # Dependabot rejects commit-message on an entry that joins a
+        # multi-ecosystem group; the group sets it for all of its entries.
+        joined = update.get("multi-ecosystem-group")
+        owner = as_dict(shared.get(str(joined))) if joined else update
+        message = as_dict(owner.get("commit-message"))
         if "prefix" not in message:
             f.add(
                 path,

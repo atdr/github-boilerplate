@@ -249,7 +249,18 @@ enforces which.
 
 - **Versions:** Node follows every line currently in LTS, read from the Node
   release schedule at run time. Python takes an explicit list matching
-  `requires-python`.
+  `requires-python`. The default list in `python-ci.yml`, and the template's,
+  are every CPython line that is released and not at end of life. They are kept
+  by hand, and this repo's `python-versions.yml` compares the default with
+  [the official release data](https://peps.python.org/api/release-cycle.json)
+  once a month, so a stale list fails a scheduled run, which GitHub reports by
+  email, rather than an unrelated PR. GitHub disables a schedule in a public
+  repo after 60 days without activity. A test holds the template to the default.
+  Adding a line to the default can turn a caller that relies on it red, so it is
+  a major release (Versions, above); a caller opts out by passing its own
+  `python-versions`. Lint, coverage and audit run on one version,
+  `python-version`, which stays at 3.13 when a line ships because nothing they
+  do depends on the newest one.
 - **Lockfiles:** an application, which runs its own code (a scheduled scrape, a
   deploy), pins its dependencies with a lockfile, so a new upstream release only
   reaches it through a tested Dependabot PR and a release. A library does not:
@@ -460,7 +471,9 @@ read `vars` but not `secrets`.
   dependency bump changes what users install, so it is `fix` and cuts a release.
   Development bumps are `chore` and release-silent. Actions bumps are `ci`. A
   package with no runtime dependencies uses `chore(deps)` for both: Dependabot
-  misfiles some transitive dev dependencies as production.
+  misfiles some transitive dev dependencies as production. An entry that joins a
+  multi-ecosystem group takes its prefixes from the group, the only place
+  Dependabot accepts them.
 
 - **Group development minor and patch updates.** Production updates stay
   ungrouped, one reviewable PR each.
