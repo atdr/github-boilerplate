@@ -755,9 +755,31 @@ PR_CODE = re.compile(
     re.IGNORECASE,
 )
 PR_MARKER = "refs/pull/0/head"
-SHELL_VARIABLE = re.compile(r"\$(?:\{(\w+)[^}]*\}|(\w+))")
+# What an expression only tests, which is not what it gives.
+PR_TEST = re.compile(
+    r"\b(?:startsWith|endsWith|contains)\([^()]*\)|\bgithub\.[\w.]+\s*[=!]=\s*'[^']*'",
+    re.IGNORECASE,
+)
+# $X, ${X} and ${X:-fallback}, and PowerShell's $env:X and ${env:X}.
+SHELL_VARIABLE = re.compile(r"\$(?:\{(?:env:)?(\w+)([^}]*)\}|(?:env:)?(\w+))")
+SHELL_FALLBACK = re.compile(r":?[-=+](.*)", re.DOTALL)
 # git's subcommands that put another commit's files in place, or fetch them.
-GIT_CHECKOUTS = {"checkout", "clone", "fetch", "merge", "pull", "reset", "switch", "worktree"}
+GIT_CHECKOUTS = {
+    "checkout",
+    "cherry-pick",
+    "clone",
+    "fetch",
+    "merge",
+    "pull",
+    "read-tree",
+    "rebase",
+    "reset",
+    "restore",
+    "switch",
+    "worktree",
+}
+# Those that take files after a "--", which may be named like a ref.
+GIT_PATHS = {"checkout", "reset", "restore"}
 GIT_VALUES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 GH_VALUES = {"-R", "--repo"}
 
@@ -769,7 +791,7 @@ def fill_expressions(text: str, env: dict[str, str]) -> str:
     def fill(match: re.Match) -> str:
         code = re.sub(r"\[\s*'([^']*)'\s*\]", r".\1", match[1])
         code = re.sub(r"\benv\.([\w-]+)", lambda name: env.get(name[1], ""), code)
-        return PR_MARKER if PR_CODE.search(code) else "0"
+        return PR_MARKER if PR_CODE.search(PR_TEST.sub("", code)) else "0"
 
     return EXPRESSION.sub(fill, text)
 
@@ -780,15 +802,24 @@ def with_env(outer: dict[str, str], block: dict) -> dict[str, str]:
     return outer | {str(key): fill_expressions(str(value), outer) for key, value in own.items()}
 
 
+def fill_variables(word: str, env: dict[str, str]) -> str:
+    """A shell word with the variables whose value is known filled in. One that
+    is empty or not known gives its fallback, where it has one."""
+
+    def fill(match: re.Match) -> str:
+        name = match[1] or match[3]
+        fallback = SHELL_FALLBACK.fullmatch(match[2] or "")
+        if fallback and not env.get(name):
+            return fill_variables(fallback[1], env)
+        return env.get(name, f"${name}")
+
+    return SHELL_VARIABLE.sub(fill, word)
+
+
 def pr_checkout_command(script: str, env: dict[str, str]) -> str | None:
     """The first command in a script that fetches or checks out a pull request."""
     for command in shell_commands(fill_expressions(script, env)):
-        words = skip_prefix(
-            [
-                SHELL_VARIABLE.sub(lambda name: env.get(name[1] or name[2], name[0]), word)
-                for word in command
-            ]
-        )
+        words = skip_prefix([fill_variables(word, env) for word in command])
         if not words:
             continue
         name, args = os.path.basename(words[0]), words[1:]
@@ -800,8 +831,12 @@ def pr_checkout_command(script: str, env: dict[str, str]) -> str | None:
                     return "gh pr checkout"
             elif args[:1] == ["co"]:  # an alias gh ships with
                 return "gh co"
+            elif args[:2] == ["repo", "clone"] and any(map(PR_CODE.search, args[2:])):
+                return "gh repo clone"
         elif name == "git":
             args = args[_options_end(args, GIT_VALUES) :]
+            if args and args[0] in GIT_PATHS and "--" in args:
+                args = args[: args.index("--")]
             if args and args[0] in GIT_CHECKOUTS and any(map(PR_CODE.search, args[1:])):
                 return f"git {args[0]}"
     return None
@@ -847,12 +882,15 @@ def status_functions(node, where: tuple = (), seen: set | None = None):
             if call:
                 yield ".".join(map(str, where)), call[1]
         return
-    # An anchor may be used many times over, or hold itself.
-    if not isinstance(node, (dict, list)) or id(node) in seen:
-        return
-    seen.add(id(node))
     is_job = len(where) == 2 and where[0] == "jobs"
     is_step = len(where) == 4 and where[0] == "jobs" and where[2] == "steps"
+    # An anchor may be used many times over, or hold itself. Whether it is right
+    # depends on where it is used: one step's mapping may be another's env.
+    on_the_way = where in ((), ("jobs",)) or (len(where) == 3 and where[::2] == ("jobs", "steps"))
+    visit = (id(node), is_job, is_step, on_the_way and len(where))
+    if not isinstance(node, (dict, list)) or visit in seen:
+        return
+    seen.add(visit)
     for key, value in node.items() if isinstance(node, dict) else enumerate(node):
         if not (key == "if" and (is_job or is_step)):
             yield from status_functions(value, (*where, key), seen)
@@ -1143,17 +1181,18 @@ def check_gitattributes(root: Path, f: Findings) -> None:
 
 
 def type_list(text: str) -> list[str] | None:
-    match = re.search(r"['\"]type-enum['\"]\s*:\s*\[[^\[]*\[([^\]]*)\]", text)
-    if not match:
+    """The types a commitlint script allows, read as type_enum reads data."""
+    match = re.search(r"['\"]type-enum['\"]\s*:\s*\[([^\[]*)\[([^\]]*)\]", text)
+    if not match or re.search(r"^\s*[01]\b|\b(?:Disabled|Warning|never)\b", match[1]):
         return None
-    return re.findall(r"['\"]([a-z]+)['\"]", match.group(1))
+    return re.findall(r"['\"]([a-z]+)['\"]", match[2])
 
 
 def type_enum(config: dict) -> list[str] | None:
     """The types a parsed commitlint config allows, or None where it leaves the
-    rule out, switches it off (severity 0) or lists types to forbid."""
+    rule out, does not make it an error (level 2) or lists types to forbid."""
     rule = as_list(as_dict(config.get("rules")).get("type-enum"))
-    if len(rule) < 3 or rule[0] == 0 or rule[1] != "always":
+    if len(rule) < 3 or rule[0] != 2 or rule[1] != "always":
         return None
     return [str(commit_type) for commit_type in as_list(rule[2])]
 
@@ -1203,7 +1242,7 @@ def check_commit_types(root: Path, f: Findings) -> None:
             f.add(
                 path,
                 "commit-types",
-                "set a type-enum rule; config-conventional's own list allows "
+                "set a type-enum rule at level 2, always; config-conventional's own list allows "
                 "build, style and revert, which the standard does not",
             )
         elif sorted(types) != sorted(COMMIT_TYPES):

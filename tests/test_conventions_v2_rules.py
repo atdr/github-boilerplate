@@ -183,6 +183,27 @@ def test_catches_a_commitlintrc_that_sets_no_type_list(tmp_path, rules):
     assert "set a type-enum rule" in finding
 
 
+@pytest.mark.parametrize(
+    "level, passes",
+    [
+        ("2, 'always'", True),
+        ("RuleConfigSeverity.Error, 'always'", True),
+        ("0, 'always'", False),
+        ("1, 'always'", False),
+        ("RuleConfigSeverity.Warning, 'always'", False),
+        ("2, 'never'", False),
+    ],
+)
+def test_a_commitlint_type_list_must_be_an_error(tmp_path, level, passes):
+    text = f"export default {{ rules: {{ 'type-enum': [{level}, {checker.COMMIT_TYPES}] }} }};"
+    assert (commit_type_findings(tmp_path, "commitlint.config.ts", text) == []) is passes
+
+
+def test_a_commitlintrc_type_list_that_only_warns_is_not_set(tmp_path):
+    config = {"rules": {"type-enum": [1, "always", checker.COMMIT_TYPES]}}
+    assert commit_type_findings(tmp_path, ".commitlintrc.json", json.dumps(config))
+
+
 def test_package_json_without_a_commitlint_key_is_left_alone(tmp_path):
     assert commit_type_findings(tmp_path, "package.json", '{"name": "x"}') == []
     assert commit_type_findings(tmp_path, "package.json", "{broken") == []
@@ -390,6 +411,43 @@ def test_catches_a_pull_request_checked_out_with_the_repos_token(tmp_path, step)
     assert target_findings(tmp_path, step, on="pull_request") == []
 
 
+@pytest.mark.parametrize(
+    "run",
+    [
+        "git restore --source=$REF -- .",
+        "git cherry-pick $REF",
+        "git rebase $REF",
+        "git read-tree -u -m $REF",
+        "gh repo clone ${{ github.event.pull_request.head.repo.full_name }}",
+        'git checkout "${MISSING:-$GITHUB_HEAD_REF}"',
+        "git checkout ${EMPTY:-$REF}",
+        "git checkout $env:REF",
+        "git checkout ${env:REF}",
+    ],
+)
+def test_catches_every_command_and_variable_that_brings_the_code_in(tmp_path, run):
+    assert target_findings(tmp_path, {"run": run}, env={"REF": HEAD, "EMPTY": ""}), run
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        checkout(ref="${{ startsWith(github.head_ref, 'release/') && 'stable' || 'main' }}"),
+        checkout(ref="${{ github.head_ref == 'next' && 'next' || 'main' }}"),
+        {"run": "git checkout main -- docs/refs/pull/guide.md"},
+        {"run": "git checkout ${BASE:-$GITHUB_HEAD_REF}"},
+        {"run": "gh repo clone atdr/contrail"},
+    ],
+)
+def test_allows_a_pull_request_that_is_only_tested_or_not_used(tmp_path, step):
+    assert target_findings(tmp_path, step, env={"BASE": "main"}) == []
+
+
+def test_a_test_beside_the_ref_does_not_hide_it(tmp_path):
+    ref = "${{ github.head_ref != '' && github.head_ref || 'main' }}"
+    assert target_findings(tmp_path, checkout(ref=ref))
+
+
 @pytest.mark.parametrize("on", [["push", "pull_request_target"], {"pull_request_target": None}])
 def test_reads_every_form_of_trigger(tmp_path, on):
     assert target_findings(tmp_path, checkout(ref=HEAD), on=on)
@@ -477,6 +535,20 @@ def test_catches_a_status_function_outside_if(tmp_path, text, where):
 )
 def test_allows_status_functions_in_if_and_their_names_anywhere(tmp_path, text):
     assert status_findings(tmp_path, text + "\n") == []
+
+
+def test_a_step_reused_where_if_is_only_a_name_is_checked_there_too(tmp_path):
+    text = """
+jobs:
+  a:
+    steps:
+      - &step
+        if: ${{ always() }}
+        run: "true"
+      - env: *step
+"""
+    (finding,) = status_findings(tmp_path, text)
+    assert "jobs.a.steps.1.env.if" in finding
 
 
 def test_an_anchor_that_holds_itself_ends(tmp_path):

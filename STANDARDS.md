@@ -115,13 +115,13 @@ nothing.
 
 The check catches `actions/checkout` with a `ref` or `repository` from the PR
 (its head, `github.head_ref`, its merge commit, `refs/pull/`), and in a `run:`
-script `gh pr checkout` and the git commands that fetch or check out such a ref.
-It follows a ref passed through `env:`. It does not see one that comes from a
-step's or job's output, a workflow input, or a variable the script sets, nor a
-download by other means (`curl`, `gh api`, an artifact), nor what a script,
-another action or a called workflow does. It ignores `if:`, so a workflow on
-both events is judged as if every step ran on both: split it. `workflow_run` has
-the same danger and is not checked.
+script `gh pr checkout`, `gh repo clone` and the git commands that fetch or
+check out such a ref. It follows a ref passed through `env:`. It does not see
+one that comes from a step's or job's output, a workflow input, or a variable
+the script sets, nor a download by other means (`curl`, `gh api`, an artifact),
+nor what a script, another action or a called workflow does. It ignores `if:`,
+so a workflow on both events is judged as if every step ran on both: split it.
+`workflow_run` has the same danger and is not checked.
 
 ### Status functions only in `if:` [status-functions]
 
@@ -335,8 +335,9 @@ pre-commit hook, the PR title check. `conventional.yml` holds the list;
 `check-conventions.py` holds the same list and fails any config that disagrees.
 It reads every file commitlint finds by itself: `commitlint.config.*`,
 `.commitlintrc` and `.commitlintrc.*`, and a `commitlint` key in `package.json`
-or `package.yaml`. A type list that a config only inherits through `extends`, or
-builds in code, reads as not set.
+or `package.yaml`. The rule has to be an error: one set to warn (level 1) lets a
+wrong type through, so it reads as not set. A type list that a config only
+inherits through `extends`, or builds in code, reads as not set.
 
 **Why:** philipsair and buzz-me-in both left out `perf`, which release-please
 shows in the changelog. `config-conventional`'s own default allows `build`,
