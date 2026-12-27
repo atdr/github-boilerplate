@@ -37,27 +37,39 @@ RULES = {
     "commit-types",
     "concurrency",
     "dependabot",
+    "dependabot-cooldown",
     "dependabot-prefix",
     "dependabot-security-group",
     "dependabot-uv",
+    "gate-needs",
     "gitattributes",
     "job-timeout",
     "markdown-formatter",
     "placeholders",
     "publish-build",
+    "pull-request-target",
     "release-please",
+    "status-functions",
     "workflow-name",
     "workflow-permissions",
+    "yaml",
 }
 EXEMPT_FILE = ".github/conventions-exempt.yml"
 
 PR_ONLY_EVENTS = {"pull_request", "pull_request_target"}
-COMMITLINT_CONFIGS = [
-    "commitlint.config.js",
-    "commitlint.config.cjs",
-    "commitlint.config.mjs",
-    "commitlint.config.ts",
+# Every file commitlint looks for by itself: code, data, and a `commitlint` key.
+COMMITLINT_SCRIPTS = [
+    f"{name}.{extension}"
+    for name in (".commitlintrc", "commitlint.config")
+    for extension in ("js", "cjs", "mjs", "ts", "cts", "mts")
 ]
+COMMITLINT_DATA = [
+    ".commitlintrc",
+    ".commitlintrc.json",
+    ".commitlintrc.yaml",
+    ".commitlintrc.yml",
+]
+COMMITLINT_PACKAGES = ["package.json", "package.yaml"]
 
 
 class Findings:
@@ -80,6 +92,36 @@ def load_yaml(path: Path):
         return yaml.safe_load(f)
 
 
+def load_mapping(path: Path, f: Findings) -> dict | None:
+    """A YAML file's top level mapping, empty for an empty file. A file that
+    does not parse, or holds something else, is reported and gives None, so the
+    caller skips it and the other files are still checked."""
+    try:
+        data = load_yaml(path)
+    # PyYAML raises a plain ValueError for an impossible date or a bad byte.
+    except (yaml.YAMLError, ValueError, RecursionError) as error:
+        f.add(path, "yaml", f"not readable as YAML: {' '.join(str(error).split())}")
+        return None
+    if data is not None and not isinstance(data, dict):
+        f.add(path, "yaml", f"the top level must be a mapping, found a {type(data).__name__}")
+        return None
+    return data or {}
+
+
+# What a key holds in someone else's file may be of any type. These read the
+# wrong one as empty, so a rule passes over it instead of crashing.
+def as_dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def dicts_in(value) -> list[dict]:
+    return [entry for entry in as_list(value) if isinstance(entry, dict)]
+
+
 def trigger_block(workflow: dict):
     # PyYAML follows YAML 1.1, where a bare `on` key parses as boolean True.
     return workflow.get("on", workflow.get(True))
@@ -90,7 +132,7 @@ def triggers(workflow: dict) -> set[str]:
     if isinstance(on, str):
         return {on}
     if isinstance(on, list):
-        return set(on)
+        return {event for event in on if isinstance(event, str)}
     if isinstance(on, dict):
         return set(on)
     return set()
@@ -624,12 +666,252 @@ def mints_credentials(permissions) -> bool:
     return isinstance(permissions, dict) and permissions.get("id-token") == "write"
 
 
+# The one expression configure.sh reads in a gate's name (STANDARDS.md, Gates).
+NAME_BY_EVENT = re.compile(
+    r"\$\{\{\s*github\.event_name\s*==\s*'pull_request'\s*"
+    r"&&\s*'([^']+)'\s*\|\|\s*'[^']+'\s*\}\}"
+)
+
+
+def job_name(job: dict) -> str:
+    """The name a job reports on a pull request."""
+    name = str(job.get("name", ""))
+    by_event = NAME_BY_EVENT.fullmatch(name.strip())
+    return by_event[1] if by_event else name
+
+
+def job_needs(job: dict) -> set[str]:
+    needs = job.get("needs")
+    return {needs} if isinstance(needs, str) else set(map(str, as_list(needs)))
+
+
+def gate_exemptions(path: Path, gate: str) -> list[tuple[str, str]]:
+    """The (job id, reason) of each `# gate-exempt:` line in the comment
+    directly above the gate's `needs:`. Parsing drops comments, so the YAML node
+    says which line that is and the text says what is above it."""
+    text = path.read_text()
+    node = yaml.compose(text, Loader=yaml.SafeLoader)
+    line = 0
+    for wanted in ("jobs", gate, "needs"):
+        pairs = node.value if isinstance(node, yaml.MappingNode) else []
+        found = [pair for pair in pairs if pair[0].value == wanted]
+        if not found:
+            return []
+        key, node = found[0]
+        line = key.start_mark.line
+    lines = text.splitlines()
+    exemptions = []
+    while line and lines[line - 1].lstrip().startswith("#"):
+        line -= 1
+        comment = lines[line].strip().lstrip("#").strip()
+        if comment.startswith("gate-exempt:"):
+            job_id, _, reason = comment.removeprefix("gate-exempt:").partition(":")
+            exemptions.append((job_id.strip(), reason.strip()))
+    return exemptions[::-1]
+
+
+def check_gate(path: Path, jobs: dict[str, dict], f: Findings) -> None:
+    for gate, job in jobs.items():
+        if job_name(job) != f"{path.stem} gate":
+            continue
+        needs = job_needs(job)
+        exemptions = gate_exemptions(path, gate)
+        missing = jobs.keys() - {gate} - needs - {job_id for job_id, _ in exemptions}
+        if missing:
+            f.add(
+                path,
+                "gate-needs",
+                f"job {gate!r} must list {', '.join(sorted(missing))} in needs, or it can fail "
+                "without blocking a merge; a job that only reports may instead be recorded as "
+                "'# gate-exempt: <job id>: <reason>' directly above needs",
+            )
+        for job_id, reason in exemptions:
+            needed_by = sorted(n for n in needs & jobs.keys() if job_id in job_needs(jobs[n]))
+            if job_id not in jobs or job_id == gate:
+                problem = "names no other job in this workflow"
+            elif job_id in needs:
+                problem = "is for a job that needs already lists; remove one of the two"
+            elif needed_by:
+                problem = (
+                    f"is for a job that {', '.join(needed_by)} needs: when it fails that job is "
+                    "skipped, which the gate accepts, so list it in needs"
+                )
+            elif not reason:
+                problem = "gives no reason; write '# gate-exempt: <job id>: <reason>'"
+            else:
+                continue
+            f.add(path, "gate-needs", f"gate-exempt {job_id!r} {problem}")
+
+
+# A whole ${{ }} expression. A quote opens a string, which may hold a }}.
+EXPRESSION = re.compile(r"\$\{\{((?:'[^']*'|[^'}]|\}(?!\}))*)\}\}")
+# What names a pull request's own code: its head, its merge commit, or either
+# through refs/pull/N, which git also takes as pull/N/head.
+PR_CODE = re.compile(
+    r"\bgithub\.head_ref\b"
+    r"|\bgithub\.event\.pull_request\.(?:head|merge_commit_sha)\b"
+    r"|refs/pull/"
+    r"|(?:^|[/:+'])pull/(?:\d|[^/]+/(?:head|merge)\b)",
+    re.IGNORECASE,
+)
+PR_MARKER = "refs/pull/0/head"
+# What an expression only tests, which is not what it gives.
+PR_TEST = re.compile(
+    r"\b(?:startsWith|endsWith|contains)\([^()]*\)|\bgithub\.[\w.]+\s*[=!]=\s*'[^']*'",
+    re.IGNORECASE,
+)
+# $X, ${X} and ${X:-fallback}, where the fallback may hold up to two more
+# levels of ${}, and PowerShell's $env:X and ${env:X}.
+SHELL_VARIABLE = re.compile(
+    r"\$(?:\{(?:env:)?(\w+)((?:\$\{(?:\$\{[^}]*\}|[^}])*\}|[^}])*)\}|(?:env:)?(\w+))"
+)
+SHELL_FALLBACK = re.compile(r":?[-=+](.*)", re.DOTALL)
+# git's subcommands that put another commit's files in place, or fetch them.
+GIT_CHECKOUTS = {
+    "checkout",
+    "cherry-pick",
+    "clone",
+    "fetch",
+    "merge",
+    "pull",
+    "read-tree",
+    "rebase",
+    "reset",
+    "restore",
+    "switch",
+    "worktree",
+}
+# Those that take files after a "--", which may be named like a ref.
+GIT_PATHS = {"checkout", "reset", "restore"}
+GIT_VALUES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+GH_VALUES = {"-R", "--repo"}
+
+
+def fill_expressions(text: str, env: dict[str, str]) -> str:
+    """Text with each ${{ }} replaced by one word: PR_MARKER where it gives the
+    pull request's code, itself or through env, and 0 where it does not."""
+
+    def fill(match: re.Match) -> str:
+        code = re.sub(r"\[\s*'([^']*)'\s*\]", r".\1", match[1])
+        code = re.sub(r"\benv\.([\w-]+)", lambda name: env.get(name[1], ""), code)
+        return PR_MARKER if PR_CODE.search(PR_TEST.sub("", code)) else "0"
+
+    return EXPRESSION.sub(fill, text)
+
+
+def with_env(outer: dict[str, str], block: dict) -> dict[str, str]:
+    """The environment inside a workflow, job or step: the outer one and its own."""
+    own = as_dict(block.get("env"))
+    return outer | {str(key): fill_expressions(str(value), outer) for key, value in own.items()}
+
+
+def fill_variables(word: str, env: dict[str, str]) -> str:
+    """A shell word with the variables whose value is known filled in. One that
+    is empty or not known gives its fallback, where it has one."""
+
+    def fill(match: re.Match) -> str:
+        name = match[1] or match[3]
+        fallback = SHELL_FALLBACK.fullmatch(match[2] or "")
+        if fallback and not env.get(name):
+            return fill_variables(fallback[1], env)
+        return env.get(name, f"${name}")
+
+    return SHELL_VARIABLE.sub(fill, word)
+
+
+def pr_checkout_command(script: str, env: dict[str, str]) -> str | None:
+    """The first command in a script that fetches or checks out a pull request."""
+    for command in shell_commands(fill_expressions(script, env)):
+        words = skip_prefix([fill_variables(word, env) for word in command])
+        if not words:
+            continue
+        name, args = os.path.basename(words[0]), words[1:]
+        if name == "gh":
+            args = args[_options_end(args, GH_VALUES) :]
+            if args[:1] == ["pr"]:
+                args = args[1 + _options_end(args[1:], GH_VALUES) :]
+                if args[:1] == ["checkout"]:
+                    return "gh pr checkout"
+            elif args[:1] == ["co"]:  # an alias gh ships with
+                return "gh co"
+            elif args[:2] == ["repo", "clone"] and any(map(PR_CODE.search, args[2:])):
+                return "gh repo clone"
+        elif name == "git":
+            args = args[_options_end(args, GIT_VALUES) :]
+            if args and args[0] in GIT_PATHS and "--" in args:
+                args = args[: args.index("--")]
+            if args and args[0] in GIT_CHECKOUTS and any(map(PR_CODE.search, args[1:])):
+                return f"git {args[0]}"
+    return None
+
+
+def check_pull_request_target(path: Path, workflow: dict, jobs: dict, f: Findings) -> None:
+    if "pull_request_target" not in triggers(workflow):
+        return
+    # The runner sets this one itself.
+    workflow_env = with_env({"GITHUB_HEAD_REF": PR_MARKER}, workflow)
+    for job_id, job in jobs.items():
+        job_env = with_env(workflow_env, job)
+        for step in dicts_in(job.get("steps")):
+            env = with_env(job_env, step)
+            found = pr_checkout_command(str(step.get("run", "")), env)
+            if str(step.get("uses", "")).lower().startswith("actions/checkout@"):
+                for key, value in as_dict(step.get("with")).items():
+                    if str(key).lower() in ("ref", "repository") and PR_CODE.search(
+                        fill_expressions(str(value), env)
+                    ):
+                        found = f"actions/checkout with {key}: {value}"
+            if found:
+                f.add(
+                    path,
+                    "pull-request-target",
+                    f"job {job_id!r} gets the pull request's code ({found}), but "
+                    "pull_request_target runs with this repo's secrets and write token; "
+                    "do that part in a pull_request workflow",
+                )
+
+
+STATUS_FUNCTION = re.compile(r"(?<![\w.-])(always|cancelled|success|failure)\s*\(", re.I)
+
+
+def status_functions(node, where: tuple = (), seen: set | None = None):
+    """Each (place, function) where an expression calls a status function that
+    GitHub does not allow there. Only jobs.<id>.if and jobs.<id>.steps[].if
+    allow one: an env variable or an input called `if` is not such a place."""
+    seen = set() if seen is None else seen
+    if isinstance(node, str):
+        for expression in EXPRESSION.finditer(node):
+            call = STATUS_FUNCTION.search(re.sub(r"'[^']*'", "''", expression[1]))
+            if call:
+                yield ".".join(map(str, where)), call[1]
+        return
+    is_job = len(where) == 2 and where[0] == "jobs"
+    is_step = len(where) == 4 and where[0] == "jobs" and where[2] == "steps"
+    # An anchor may be used many times over, or hold itself. Whether it is right
+    # depends on where it is used: one step's mapping may be another's env.
+    on_the_way = where in ((), ("jobs",)) or (len(where) == 3 and where[::2] == ("jobs", "steps"))
+    visit = (id(node), is_job, is_step, on_the_way and len(where))
+    if not isinstance(node, (dict, list)) or visit in seen:
+        return
+    seen.add(visit)
+    for key, value in node.items() if isinstance(node, dict) else enumerate(node):
+        if not (key == "if" and (is_job or is_step)):
+            yield from status_functions(value, (*where, key), seen)
+
+
 def check_workflows(root: Path, f: Findings) -> None:
     workflows = root / ".github" / "workflows"
     if not workflows.is_dir():
         return
     for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
-        workflow = load_yaml(path) or {}
+        workflow = load_mapping(path, f)
+        if workflow is None:
+            continue
+        jobs = {
+            job_id: job
+            for job_id, job in as_dict(workflow.get("jobs")).items()
+            if isinstance(job, dict)
+        }
 
         # GitHub labels a check `<workflow name> / <job name>` and never shows
         # the filename, so the name is what maps a check back to its file.
@@ -641,14 +923,20 @@ def check_workflows(root: Path, f: Findings) -> None:
                 f"found {workflow.get('name')!r}; describe the job instead",
             )
 
-        if "permissions" not in workflow:
+        # Every job without its own block gets these, one added later included.
+        permissions = workflow.get("permissions")
+        if not isinstance(permissions, dict) or any(
+            access not in ("read", "none") for access in permissions.values()
+        ):
             f.add(
                 path,
                 "workflow-permissions",
-                "set top-level permissions (contents: read, or {}) and widen them per job",
+                "set top-level permissions to {} or to named scopes at read, and grant a write "
+                "on the job that needs it, "
+                + (f"found {permissions!r}" if "permissions" in workflow else "found none"),
             )
 
-        for job_id, job in (workflow.get("jobs") or {}).items():
+        for job_id, job in jobs.items():
             # A job that calls a reusable workflow takes no timeout of its own;
             # the called workflow's jobs carry it.
             if "uses" in job:
@@ -666,8 +954,7 @@ def check_workflows(root: Path, f: Findings) -> None:
         # cancelled halfway can leave a tag with no package.
         if runs_on_default_branch(workflow):
             blocks = [("workflow", workflow.get("concurrency"))] + [
-                (f"job {job_id!r}", job.get("concurrency"))
-                for job_id, job in (workflow.get("jobs") or {}).items()
+                (f"job {job_id!r}", job.get("concurrency")) for job_id, job in jobs.items()
             ]
             for where, concurrency in blocks:
                 if not isinstance(concurrency, dict):
@@ -700,10 +987,10 @@ def check_workflows(root: Path, f: Findings) -> None:
         # A job that can mint a registry credential runs no dependency's
         # install scripts and no build backend: a build job packs, and the
         # publish job only publishes what it downloaded.
-        for job_id, job in (workflow.get("jobs") or {}).items():
+        for job_id, job in jobs.items():
             if not mints_credentials(job.get("permissions", workflow.get("permissions"))):
                 continue
-            for step in job.get("steps") or []:
+            for step in dicts_in(job.get("steps")):
                 command = install_or_build(str(step.get("run", "")))
                 if command:
                     f.add(
@@ -714,17 +1001,42 @@ def check_workflows(root: Path, f: Findings) -> None:
                         "it, upload the result, and only publish here",
                     )
 
+        check_gate(path, {str(job_id): job for job_id, job in jobs.items()}, f)
+
+        check_pull_request_target(path, workflow, jobs, f)
+
+        for where, function in status_functions(workflow):
+            f.add(
+                path,
+                "status-functions",
+                f"{where} calls {function}(), which GitHub allows only in a job's or step's if: "
+                "it rejects the whole file, so no job starts and no check reports",
+            )
+
         # A types override would split the one commit type list in two.
-        for job_id, job in (workflow.get("jobs") or {}).items():
+        for job_id, job in jobs.items():
             uses = str(job.get("uses", ""))
             if uses.endswith("/conventional.yml") or "/conventional.yml@" in uses:
-                if "types" in (job.get("with") or {}):
+                if "types" in as_dict(job.get("with")):
                     f.add(
                         path,
                         "commit-types",
                         f"job {job_id!r} overrides conventional.yml's types; "
                         "change the list in github-boilerplate instead",
                     )
+
+
+# The updates auto-merge.yml merges by itself. Majors wait for a review anyway.
+AUTO_MERGED_DAYS = ("default-days", "semver-minor-days", "semver-patch-days")
+
+
+def cools_down(cooldown) -> bool:
+    """Whether a cooldown delays anything. One with only an `exclude` does:
+    Dependabot falls back to a default of its own."""
+    if not isinstance(cooldown, dict) or not cooldown:
+        return False
+    days = [cooldown[key] for key in AUTO_MERGED_DAYS if key in cooldown]
+    return all(isinstance(count, int) and count > 0 for count in days)
 
 
 def check_dependabot(root: Path, f: Findings) -> None:
@@ -740,9 +1052,11 @@ def check_dependabot(root: Path, f: Findings) -> None:
             about=(".github/dependabot.yml", ".github/dependabot.yaml"),
         )
         return
-    config = load_yaml(path) or {}
-    updates = config.get("updates") or []
-    shared = config.get("multi-ecosystem-groups") or {}
+    config = load_mapping(path, f)
+    if config is None:
+        return
+    updates = dicts_in(config.get("updates"))
+    shared = as_dict(config.get("multi-ecosystem-groups"))
 
     ecosystems = [u.get("package-ecosystem") for u in updates]
     if "github-actions" not in ecosystems:
@@ -756,7 +1070,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
     # updates; pip would leave the lock, and so CI and the release, unchanged.
     # The entry has to cover the root, where the lock is, not some other folder.
     def covers_root(update: dict) -> bool:
-        folders = update.get("directories") or [update.get("directory")]
+        folders = as_list(update.get("directories")) or [update.get("directory")]
         return any(str(folder).rstrip("/") == "" for folder in folders if folder)
 
     uv_at_root = any(u.get("package-ecosystem") == "uv" and covers_root(u) for u in updates)
@@ -770,11 +1084,18 @@ def check_dependabot(root: Path, f: Findings) -> None:
 
     for update in updates:
         ecosystem = update.get("package-ecosystem")
+        if not cools_down(update.get("cooldown")):
+            f.add(
+                path,
+                "dependabot-cooldown",
+                f"{ecosystem}: set a cooldown (default-days: 3), and no days of 0, so a "
+                "compromised release can be pulled before it merges itself",
+            )
         # Dependabot rejects commit-message on an entry that joins a
         # multi-ecosystem group; the group sets it for all of its entries.
         joined = update.get("multi-ecosystem-group")
-        owner = (shared.get(joined) or {}) if joined else update
-        message = owner.get("commit-message") or {}
+        owner = as_dict(shared.get(str(joined))) if joined else update
+        message = as_dict(owner.get("commit-message"))
         if "prefix" not in message:
             f.add(
                 path,
@@ -782,7 +1103,7 @@ def check_dependabot(root: Path, f: Findings) -> None:
                 f"{ecosystem}: set commit-message.prefix so release-please "
                 "treats the bump deliberately",
             )
-        if ecosystem in {"npm", "pip", "uv"}:
+        if ecosystem in ("npm", "pip", "uv"):
             dev = str(message.get("prefix-development", ""))
             if not dev.startswith("chore"):
                 f.add(
@@ -793,8 +1114,8 @@ def check_dependabot(root: Path, f: Findings) -> None:
                 )
         # A security-updates group once filtered a high advisory out of its own
         # job and still reported success. Advisories stay ungrouped.
-        for name, group in (update.get("groups") or {}).items():
-            if (group or {}).get("applies-to") == "security-updates":
+        for name, group in as_dict(update.get("groups")).items():
+            if as_dict(group).get("applies-to") == "security-updates":
                 f.add(
                     path,
                     "dependabot-security-group",
@@ -868,23 +1189,68 @@ def check_gitattributes(root: Path, f: Findings) -> None:
 
 
 def type_list(text: str) -> list[str] | None:
-    match = re.search(r"['\"]type-enum['\"]\s*:\s*\[[^\[]*\[([^\]]*)\]", text)
-    if not match:
+    """The types a commitlint script allows, read as type_enum reads data."""
+    match = re.search(r"['\"]type-enum['\"]\s*:\s*\[([^\[]*)\[([^\]]*)\]", text)
+    if not match or re.search(r"^\s*[01]\b|\b(?:Disabled|Warning|never)\b", match[1]):
         return None
-    return re.findall(r"['\"]([a-z]+)['\"]", match.group(1))
+    return re.findall(r"['\"]([a-z]+)['\"]", match[2])
 
 
-def check_commit_types(root: Path, f: Findings) -> None:
-    for name in COMMITLINT_CONFIGS:
+def type_enum(config: dict) -> list[str] | None:
+    """The types a parsed commitlint config allows, or None where it leaves the
+    rule out, does not make it an error (level 2) or lists types to forbid."""
+    rule = as_list(as_dict(config.get("rules")).get("type-enum"))
+    if len(rule) < 3 or rule[0] != 2 or rule[1] != "always":
+        return None
+    return [str(commit_type) for commit_type in as_list(rule[2])]
+
+
+def read_json(path: Path) -> dict | None:
+    try:
+        return as_dict(json.loads(path.read_text()))
+    except (ValueError, RecursionError):
+        return None
+
+
+def commitlint_types(root: Path, f: Findings) -> list[tuple[Path, list[str] | None]]:
+    """Each commitlint config in the repo, with the types it allows."""
+    found = []
+    for name in COMMITLINT_SCRIPTS:
+        path = root / name
+        if path.is_file():
+            found.append((path, type_list(path.read_text(errors="replace"))))
+    for name in COMMITLINT_DATA:
         path = root / name
         if not path.is_file():
             continue
-        types = type_list(path.read_text())
+        # A file with no extension may hold either. JSON goes first, since
+        # PyYAML rejects the tabs JSON may be indented with.
+        config = read_json(path) if path.suffix not in (".yaml", ".yml") else None
+        if config is None and path.suffix == ".json":
+            f.add(path, "commit-types", "not readable as JSON, so its type-enum is unknown")
+            continue
+        if config is None:
+            config = load_mapping(path, f)
+        if config is not None:
+            found.append((path, type_enum(config)))
+    for name in COMMITLINT_PACKAGES:
+        path = root / name
+        if not path.is_file():
+            continue
+        # npm says enough about a package.json that does not parse.
+        package = read_json(path) if path.suffix == ".json" else load_mapping(path, f)
+        if package and "commitlint" in package:
+            found.append((path, type_enum(as_dict(package["commitlint"]))))
+    return found
+
+
+def check_commit_types(root: Path, f: Findings) -> None:
+    for path, types in commitlint_types(root, f):
         if types is None:
             f.add(
                 path,
                 "commit-types",
-                "set a type-enum rule; config-conventional's own list allows "
+                "set a type-enum rule at level 2, always; config-conventional's own list allows "
                 "build, style and revert, which the standard does not",
             )
         elif sorted(types) != sorted(COMMIT_TYPES):
@@ -896,12 +1262,12 @@ def check_commit_types(root: Path, f: Findings) -> None:
 
     path = root / ".pre-commit-config.yaml"
     if path.is_file():
-        config = load_yaml(path) or {}
-        for repo in config.get("repos") or []:
-            for hook in repo.get("hooks") or []:
+        config = load_mapping(path, f) or {}
+        for repo in dicts_in(config.get("repos")):
+            for hook in dicts_in(repo.get("hooks")):
                 if hook.get("id") != "conventional-pre-commit":
                     continue
-                args = [a for a in hook.get("args") or [] if not a.startswith("-")]
+                args = [a for a in map(str, as_list(hook.get("args"))) if not a.startswith("-")]
                 if sorted(args) != sorted(COMMIT_TYPES):
                     f.add(
                         path,
@@ -930,9 +1296,12 @@ def check_codecov(root: Path, f: Findings) -> None:
     # passes, so a PR adding untested lines shows green and only Codecov's
     # comment says otherwise. They still cannot block a merge, because the
     # ruleset requires the gates and nothing else.
-    status = ((load_yaml(path) or {}).get("coverage") or {}).get("status") or {}
+    config = load_mapping(path, f)
+    if config is None:
+        return
+    status = as_dict(as_dict(config.get("coverage")).get("status"))
     for kind in ("project", "patch"):
-        default = (status.get(kind) or {}).get("default")
+        default = as_dict(status.get(kind)).get("default")
         if not isinstance(default, dict):
             f.add(path, "codecov", f"coverage.status.{kind}.default must be set")
             continue
@@ -943,8 +1312,8 @@ def check_codecov(root: Path, f: Findings) -> None:
                 f"coverage.status.{kind}.default.informational must not be true: "
                 "the status has to be able to fail to say anything",
             )
-    project = (status.get("project") or {}).get("default") or {}
-    if isinstance(project, dict) and project.get("threshold") in (None, ""):
+    project = as_dict(as_dict(status.get("project")).get("default"))
+    if project.get("threshold") in (None, ""):
         f.add(
             path,
             "codecov",
@@ -963,14 +1332,11 @@ def uses_prettier(root: Path) -> bool:
     package = root / "package.json"
     if not package.is_file():
         return False
-    try:
-        data = json.loads(package.read_text())
-    except ValueError:
-        return False
+    data = read_json(package) or {}
     if "prettier" in data:
         return True
     return any(
-        "prettier" in (data.get(field) or {})
+        "prettier" in as_dict(data.get(field))
         for field in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
     )
 
