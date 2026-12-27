@@ -1,4 +1,16 @@
 version: 2
+# The mdformat pins live in scripts/requirements-markdown.txt (what CI installs)
+# and in the template's pre-commit configs (what a local hook installs), and
+# tests/test_mdformat_pins.py fails unless they match. No single ecosystem reads
+# both, so this group moves them in one PR. Its commit prefix has to be set
+# here: Dependabot rejects `commit-message` on an entry that joins a group.
+multi-ecosystem-groups:
+  caller-pins:
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps)
 updates:
   # The actions in the reusable workflows and the template's workflows run in
   # every caller, so a bump here changes what they run and must cut a release:
@@ -29,21 +41,38 @@ updates:
       actions:
         group-by: dependency-name
   # Pins the reusable workflows install in callers (mdformat, PyYAML). Same
-  # reasoning: a bump reaches every caller, so it releases.
+  # reasoning: a bump reaches every caller, so it releases. All of them join the
+  # group, because a dependency its patterns leave out may get no PR at all, and
+  # a second pip entry for this directory is not allowed.
   - package-ecosystem: pip
     directory: /scripts
-    schedule:
-      interval: weekly
+    multi-ecosystem-group: caller-pins
+    patterns:
+      - '*'
     # Three days before a new release is offered, as for actions: patch and
     # minor bumps auto-merge (auto-merge.yml).
     cooldown:
       default-days: 3
-    commit-message:
-      prefix: fix(deps)
-      prefix-development: chore(deps)
+  # The same mdformat pins in the template's hooks: its `rev` (a dependency
+  # named after the repo URL) and its plugins. The other hooks stay out: some
+  # must match a version set elsewhere (tex-fmt, ruff), which this cannot move.
+  - package-ecosystem: pre-commit
+    directories:
+      - /template/python
+      - /template/tex
+    multi-ecosystem-group: caller-pins
+    patterns:
+      - '*mdformat*'
+    # Equal to the pip entry's, so both offer a release in the same week.
+    cooldown:
+      default-days: 3
   # This repo's own test and lint tools. Nobody downstream runs them.
   - package-ecosystem: pip
     directory: /
+    # For `/`, pip also reads requirements files one folder down, which opened a
+    # second PR for every bump the /scripts entry already covers.
+    exclude-paths:
+      - scripts/**
     schedule:
       interval: weekly
     # Three days before a new release is offered, as for actions: patch and
