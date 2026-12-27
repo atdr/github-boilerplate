@@ -760,8 +760,11 @@ PR_TEST = re.compile(
     r"\b(?:startsWith|endsWith|contains)\([^()]*\)|\bgithub\.[\w.]+\s*[=!]=\s*'[^']*'",
     re.IGNORECASE,
 )
-# $X, ${X} and ${X:-fallback}, and PowerShell's $env:X and ${env:X}.
-SHELL_VARIABLE = re.compile(r"\$(?:\{(?:env:)?(\w+)([^}]*)\}|(?:env:)?(\w+))")
+# $X, ${X} and ${X:-fallback}, where the fallback may hold up to two more
+# levels of ${}, and PowerShell's $env:X and ${env:X}.
+SHELL_VARIABLE = re.compile(
+    r"\$(?:\{(?:env:)?(\w+)((?:\$\{(?:\$\{[^}]*\}|[^}])*\}|[^}])*)\}|(?:env:)?(\w+))"
+)
 SHELL_FALLBACK = re.compile(r":?[-=+](.*)", re.DOTALL)
 # git's subcommands that put another commit's files in place, or fetch them.
 GIT_CHECKOUTS = {

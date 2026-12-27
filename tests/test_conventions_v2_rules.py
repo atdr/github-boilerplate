@@ -420,6 +420,8 @@ def test_catches_a_pull_request_checked_out_with_the_repos_token(tmp_path, step)
         "git read-tree -u -m $REF",
         "gh repo clone ${{ github.event.pull_request.head.repo.full_name }}",
         'git checkout "${MISSING:-$GITHUB_HEAD_REF}"',
+        'git checkout "${MISSING:-${GITHUB_HEAD_REF}}"',
+        'git checkout "${MISSING:-${UNSET:-${GITHUB_HEAD_REF}}}"',
         "git checkout ${EMPTY:-$REF}",
         "git checkout $env:REF",
         "git checkout ${env:REF}",
@@ -436,6 +438,7 @@ def test_catches_every_command_and_variable_that_brings_the_code_in(tmp_path, ru
         checkout(ref="${{ github.head_ref == 'next' && 'next' || 'main' }}"),
         {"run": "git checkout main -- docs/refs/pull/guide.md"},
         {"run": "git checkout ${BASE:-$GITHUB_HEAD_REF}"},
+        {"run": "git checkout ${BASE:-${GITHUB_HEAD_REF}}"},
         {"run": "gh repo clone atdr/contrail"},
     ],
 )
