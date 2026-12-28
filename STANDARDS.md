@@ -607,12 +607,15 @@ every push to it.
   of them to finish finds the PR ready. Not when Copilot's review finishes:
   GitHub holds every run Copilot starts for approval, so none starts a sweep.
   Since the review usually lands after CI, the sweep waits while Copilot's
-  review check run on the head of a PR it would merge has not completed, looking
-  at every open PR again every 30 seconds for up to 10 minutes. The wait never
-  merges anything by itself: the merge still needs an approval of the head. A
-  slower review falls to an hourly schedule, which also backs the sweep up for
-  what no run announces, such as a thread resolved later; GitHub's schedules are
-  best effort, and a ten minute one ran once in twelve hours. Making Copilot's
+  review check run on the head of a PR it would merge has not appeared or not
+  completed, looking at every open PR again every 30 seconds for up to 10
+  minutes. Marking a draft ready asks for a review too, often long after CI
+  finished, so in this repo `pull-request` also runs then (`ready_for_review`),
+  and the sweep it starts waits for that review. The wait never merges anything
+  by itself: the merge still needs an approval of the head. A slower review
+  falls to an hourly schedule, which also backs the sweep up for what no run
+  announces, such as a thread resolved later; GitHub's schedules are best
+  effort, and a ten minute one ran once in twelve hours. Making Copilot's
   approval a required gate instead is recorded in atdr/github-boilerplate#111.
   Both triggers run the copy on the default branch, so a PR, including the one
   that changes the workflow, never runs its own version, and it has no

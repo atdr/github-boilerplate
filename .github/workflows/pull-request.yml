@@ -2,7 +2,9 @@ name: pull-request
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    # ready_for_review starts no other workflow here, and copilot-auto-merge.yml
+    # sweeps when this one finishes. The template has no such sweep, so omits it.
+    types: [opened, edited, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
