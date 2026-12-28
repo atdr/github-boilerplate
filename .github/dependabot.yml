@@ -10,7 +10,7 @@ multi-ecosystem-groups:
       interval: weekly
     commit-message:
       prefix: fix(deps)
-      prefix-development: chore(deps)
+      prefix-development: chore(deps-dev)
 updates:
   # The actions in the reusable workflows and the template's workflows run in
   # every caller, so a bump here changes what they run and must cut a release:
@@ -80,5 +80,5 @@ updates:
     cooldown:
       default-days: 3
     commit-message:
-      prefix: chore(deps)
-      prefix-development: chore(deps)
+      prefix: chore(deps-dev)
+      prefix-development: chore(deps-dev)
