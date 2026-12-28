@@ -108,7 +108,7 @@ def test_every_run_of_node_test_keeps_its_own_results(tmp_path):
     cases = {
         c.get("name"): c.find("failure") is not None for f in found for c in f.iter("testcase")
     }
-    assert len(found) == 3
+    assert len(found) == 3, done.stdout + done.stderr
     assert cases == {"case one": False, "case two": False, "case bad": True}
 
 

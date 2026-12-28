@@ -110,7 +110,8 @@ jobs:
           if [ "$report" = true ]; then
             # Node's own junit reporter, but to a new file on each run: one
             # script can run several suites, and a fixed destination would keep
-            # only the last.
+            # only the last. The destination Node asks for stays empty, but can't
+            # be /dev/null: Node syncs it to disk, which Linux refuses there.
             cat > "$RUNNER_TEMP/junit-reporter.mjs" <<'EOF'
           import { randomUUID } from 'node:crypto';
           import { appendFileSync } from 'node:fs';
@@ -121,7 +122,7 @@ jobs:
             for await (const chunk of junit(source)) appendFileSync(file, chunk);
           }
           EOF
-            export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$RUNNER_TEMP/junit-reporter.mjs --test-reporter-destination=/dev/null"
+            export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$RUNNER_TEMP/junit-reporter.mjs --test-reporter-destination=$RUNNER_TEMP/junit-reporter.out"
           fi
           for script in $SCRIPTS; do
             echo "::group::npm run $script"
