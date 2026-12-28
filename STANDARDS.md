@@ -471,9 +471,12 @@ read `vars` but not `secrets`.
   dependency bump changes what users install, so it is `fix` and cuts a release.
   Development bumps are `chore` and release-silent. Actions bumps are `ci`. A
   package with no runtime dependencies uses `chore(deps)` for both: Dependabot
-  misfiles some transitive dev dependencies as production. An entry that joins a
-  multi-ecosystem group takes its prefixes from the group, the only place
-  Dependabot accepts them.
+  misfiles some transitive dev dependencies as production. Otherwise the scope
+  is `deps` for what users install and `deps-dev` for tooling, the split
+  Dependabot makes itself with `include: scope`. That is a convention for
+  readers and not checked, since release-please goes by the type alone. An entry
+  that joins a multi-ecosystem group takes its prefixes from the group, the only
+  place Dependabot accepts them.
 
 - **Group development minor and patch updates.** Production updates stay
   ungrouped, one reviewable PR each.
