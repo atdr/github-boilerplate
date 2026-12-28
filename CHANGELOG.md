@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.1.0](https://github.com/atdr/github-boilerplate/compare/v2.0.0...v2.1.0) (2026-12-28)
+
+
+### Features
+
+* **configure:** remind the owner of the Copilot approval settings no API can set ([#141](https://github.com/atdr/github-boilerplate/issues/141)) ([ad63a2a](https://github.com/atdr/github-boilerplate/commit/ad63a2a2d6d696ae3bf3427de2a53d426f3de545))
+* send test results to Codecov Test Analytics ([#138](https://github.com/atdr/github-boilerplate/issues/138)) ([4d6b434](https://github.com/atdr/github-boilerplate/commit/4d6b434f32da24c2d28b2b66b29e79e3b45df6de))
+
+
+### Bug Fixes
+
+* **template:** define commit scopes, and use deps-dev where every dependency is tooling ([#136](https://github.com/atdr/github-boilerplate/issues/136)) ([8002df4](https://github.com/atdr/github-boilerplate/commit/8002df4889ec2a34d9338c12ed78038a9104411e))
+* **template:** use the deps-dev scope for development dependency bumps ([#134](https://github.com/atdr/github-boilerplate/issues/134)) ([04a0dc1](https://github.com/atdr/github-boilerplate/commit/04a0dc1dc8ce43cf3721e8b7c4a075d5fcec23ec))
+
 ## [2.0.0](https://github.com/atdr/github-boilerplate/compare/v1.7.0...v2.0.0) (2026-12-28)
 
 
