@@ -680,6 +680,19 @@ rule is dropped, since nothing acts on those reviews. A Copilot approval counts
 toward required approvals only where a Copilot setting allows it, and even then
 a count of one would leave those two waiting for an approval that never comes.
 
+Two Copilot settings are switched by hand, under Settings, Copilot, Code review.
+No API sets or reports them, so `configure.sh` prints a reminder and `--diff`
+cannot catch either:
+
+- **Allow Copilot to approve pull requests: on**, wherever Copilot reviews PRs.
+  Without it a review with nothing to say is only a comment, and the auto-merge
+  pilot, which acts on an approval, never merges. Elsewhere it only makes a
+  clean review easy to see. The sign that it is on is a Copilot review marked as
+  an approval.
+- **Allow Copilot approvals to count toward merge requirements: off.** No repo
+  here requires an approval, so it would gain nothing, and it could let
+  Copilot's approval stand in for one the ruleset asks of a person.
+
 The exception is a repo whose owner commits straight to the default branch on
 purpose, such as a link list where each change is one validated line and a PR
 adds ceremony without safety. It commits `.github/admin-bypass`, a file whose

@@ -834,5 +834,8 @@ if names_environment pypi; then
 		"(environment pypi)"
 fi
 
+# No API sets or reports either of these (STANDARDS.md, Repository settings).
+echo "then on github.com, if Copilot reviews the repo's PRs: under Settings, Copilot," \
+	"Code review, let Copilot approve PRs, but not count toward merge requirements"
 echo "and add the CODECOV_TOKEN secret if the repo reports coverage"
 [ "$mode" = --apply ] || echo "dry run: nothing changed. Rerun with --apply."

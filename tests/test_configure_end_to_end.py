@@ -205,6 +205,8 @@ def test_apply_sends_what_the_dry_run_printed(tmp_path, shape):
         assert text in dry.stdout
     for text in expected["absent"]:
         assert text not in dry.stdout
+    # No API reads these settings, so every repo gets the reminder.
+    assert "let Copilot approve PRs, but not count toward merge requirements" in dry.stdout
     assert dry.stdout.endswith("dry run: nothing changed. Rerun with --apply.\n")
 
     applied = repo.configure("--apply")
