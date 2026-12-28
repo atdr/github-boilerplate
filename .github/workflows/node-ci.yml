@@ -103,15 +103,28 @@ jobs:
           # for each reporter once there are two, so a script that names a
           # reporter without one would fail if we added ours: leave that repo be.
           report=$TEST_RESULTS
-          if jq -e '[.scripts[]? | ([scan("--test-reporter[= ]")] | length)
-                != ([scan("--test-reporter-destination[= ]")] | length)] | any' package.json > /dev/null; then
+          if jq -e '[.scripts[]? | ([scan("--test-reporter(?!-)")] | length)
+                != ([scan("--test-reporter-destination")] | length)] | any' package.json > /dev/null; then
             report=false
+          fi
+          if [ "$report" = true ]; then
+            # Node's own junit reporter, but to a new file on each run: one
+            # script can run several suites, and a fixed destination would keep
+            # only the last.
+            cat > "$RUNNER_TEMP/junit-reporter.mjs" <<'EOF'
+          import { randomUUID } from 'node:crypto';
+          import { appendFileSync } from 'node:fs';
+          import { junit } from 'node:test/reporters';
+
+          export default async function* (source) {
+            const file = `${process.env.RUNNER_TEMP}/${randomUUID()}.junit.xml`;
+            for await (const chunk of junit(source)) appendFileSync(file, chunk);
+          }
+          EOF
+            export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$RUNNER_TEMP/junit-reporter.mjs --test-reporter-destination=/dev/null"
           fi
           for script in $SCRIPTS; do
             echo "::group::npm run $script"
-            if [ "$report" = true ]; then
-              export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=$RUNNER_TEMP/${script//[^[:alnum:]]/-}.junit.xml"
-            fi
             npm run "$script"
             echo "::endgroup::"
           done

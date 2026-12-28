@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 import yaml
@@ -65,6 +67,8 @@ NPM = 'echo "$2|$NODE_OPTIONS" >> npm.log\n[ "$2" != broken ]\n'
         ({"test": "node --test"}, "false", False),
         ({"test": "node --test --test-reporter=dot"}, "true", False),
         ({"test": "npm run unit", "unit": "node --test --test-reporter dot"}, "true", False),
+        ({"test": "node --test '--test-reporter' dot"}, "true", False),
+        ({"test": 'node --test "--test-reporter=dot"'}, "true", False),
         ({"test": "node --test --test-reporter=lcov --test-reporter-destination=x"}, "true", True),
         (None, "true", True),
     ],
@@ -77,10 +81,35 @@ def test_node_reports_unless_a_script_names_a_reporter_alone(tmp_path, scripts, 
     assert done.returncode == 0, done.stderr
     lint, unit = (tmp_path / "npm.log").read_text().splitlines()
     assert lint.startswith("lint|") and unit.startswith("test:unit|")
-    assert ("--test-reporter=junit" in unit) is reports
-    # A file for each script, so a second suite does not overwrite the first.
-    assert unit.endswith("/test-unit.junit.xml") is reports
-    assert lint.endswith("/lint.junit.xml") is reports
+    assert ("junit-reporter.mjs" in unit) is reports
+    assert ("junit-reporter.mjs" in lint) is reports
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_every_run_of_node_test_keeps_its_own_results(tmp_path):
+    for name, body in {"one": "", "two": "", "bad": "throw new Error('deliberate')"}.items():
+        (tmp_path / f"{name}.test.js").write_text(
+            f"require('node:test')('case {name}', () => {{ {body} }});\n"
+        )
+    (tmp_path / "package.json").write_text("{}")
+    # Two suites in one script, then a script whose suite fails.
+    npm = """case $2 in
+      test:unit) node --test one.test.js && node --test two.test.js ;;
+      test-unit) node --test bad.test.js ;;
+    esac
+    """
+    step = named("node-ci", "quality", "Run npm scripts")
+    done = run_step(
+        step, tmp_path, {"npm": npm}, SCRIPTS="test:unit test-unit", TEST_RESULTS="true"
+    )
+    assert done.returncode == 1, done.stderr
+    assert "case one" in done.stdout
+    found = [ElementTree.parse(f) for f in tmp_path.glob("*.junit.xml")]
+    cases = {
+        c.get("name"): c.find("failure") is not None for f in found for c in f.iter("testcase")
+    }
+    assert len(found) == 3
+    assert cases == {"case one": False, "case two": False, "case bad": True}
 
 
 def test_a_failing_npm_script_still_fails_the_step(tmp_path):
