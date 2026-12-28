@@ -41,6 +41,12 @@ on:
         description: Run pytest under coverage and upload coverage.xml to Codecov
         type: boolean
         default: true
+      test-results:
+        description: >-
+          Send pytest's results, from every Python version, to Codecov Test
+          Analytics. Only when coverage is on too.
+        type: boolean
+        default: true
       audit:
         description: Run pip-audit (runtime blocking, development advisory)
         type: boolean
@@ -132,7 +138,37 @@ jobs:
           else
             eval "$INSTALL"
           fi
-      - run: $RUN pytest -q
+      # junit_family=legacy keeps the file path in each test's name, which is
+      # what Codecov asks for.
+      - name: Run pytest
+        env:
+          TEST_RESULTS: ${{ inputs.coverage && inputs.test-results }}
+        run: |
+          if [ "$TEST_RESULTS" = true ]; then
+            $RUN pytest -q --junitxml="$RUNNER_TEMP/junit.xml" -o junit_family=legacy
+          else
+            $RUN pytest -q
+          fi
+      # After the tests, and also when they fail: a failure is what Codecov
+      # compares with the test's history on main. No file means the tests never
+      # ran, or ran on something that wrote none, so there is nothing to send.
+      - name: Look for test results
+        id: results
+        if: ${{ !cancelled() && inputs.coverage && inputs.test-results }}
+        run: |
+          files=$(find "$RUNNER_TEMP" -maxdepth 1 -name '*junit.xml' -size +0 | sort | paste -sd, -)
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+      # Advisory only, like the coverage upload below.
+      - uses: codecov/codecov-action@v7
+        if: ${{ !cancelled() && steps.results.outputs.files != '' }}
+        continue-on-error: true
+        with:
+          report_type: test_results
+          files: ${{ steps.results.outputs.files }}
+          disable_search: true
+          flags: python-${{ matrix.python-version }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
 
   # Reporting, not a gate: the matrix above is what proves the suite passes.
   # One interpreter, because coverage of the same code on several says the same

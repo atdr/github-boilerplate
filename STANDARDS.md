@@ -275,6 +275,16 @@ enforces which.
   green. They are never `informational`, which always passes and hides exactly
   that. What keeps them from blocking a merge is the ruleset, which requires the
   gates and nothing else.
+- **Test results go to Codecov too** [codecov]. Where coverage is on, the test
+  jobs in `node-ci` and `python-ci` also send JUnit XML to Codecov Test
+  Analytics, from every version in the matrix, since those are the runs that
+  block a merge. Codecov calls a test flaky by comparing a failure with that
+  test's history on `main`, so the history has to be there before the first
+  flaky failure. The upload runs when tests fail and is `continue-on-error`, so
+  it never changes a job's result. `test-results: false` turns it off. No script
+  in a Node repo needs changing: the workflow sets the reporter through
+  `NODE_OPTIONS`, and only `node --test` reads it. Bundle Analysis is not used,
+  because nothing here ships a bundle.
 - **Coverage scope lives in project config** (`pyproject.toml`, the `coverage`
   npm script), not on the CI command line, so running it locally measures what
   CI measures.
