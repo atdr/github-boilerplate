@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.0.0](https://github.com/atdr/github-boilerplate/compare/v1.7.0...v2.0.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **conventions:** the conventions check has new and tighter rules that a passing repo can fail. Before taking this release, change what applies. (1) `dependabot-cooldown`: give every entry in dependabot.yml a `cooldown`, such as `default-days: 3`, and set no default, minor or patch days to 0. (2) `gate-needs`: list every other job in the `needs` of the job named `<workflow> gate`, or record one that only reports as `# gate-exempt: <job id>: <reason>` directly above `needs`. (3) `workflow-permissions`: set top level `permissions` to `{}` or to named scopes at `read` or `none`, and move each write to the job that uses it, together with the reads that job needs. (4) `pull-request-target`: move any step that fetches a pull request's code out of a workflow triggered by `pull_request_target`. (5) `status-functions`: call `always()`, `cancelled()`, `success()` and `failure()` only in a job's or step's `if`. (6) `commit-types`: set commitlint's `type-enum` rule at level 2, in whichever config file commitlint reads. A file the repo does not own can be listed in .github/conventions-exempt.yml instead.
+* **python-ci:** a caller relying on the default `python-versions` list now also tests 3.15, and can pass its own `python-versions` to opt out.
+
+### Features
+
+* **conventions:** enforce cooldowns, gate needs, read only permissions and safe triggers ([84ed24c](https://github.com/atdr/github-boilerplate/commit/84ed24c3b44c4b5955051fc24a0ac88d6fe1ece8))
+* **python-ci:** test Python 3.15 by default ([a31eb59](https://github.com/atdr/github-boilerplate/commit/a31eb597f74a5a0cb2707c41891ecee27b2b73a6))
+* **template:** let Dependabot bump the mdformat hook pins in Python and TeX repos ([#133](https://github.com/atdr/github-boilerplate/issues/133)) ([a566db0](https://github.com/atdr/github-boilerplate/commit/a566db02f4b83cb7da07d93f3e407ca384ed79a2))
+
+
+### Bug Fixes
+
+* **conventions:** accept multi-ecosystem Dependabot groups, and group the mdformat pins ([#131](https://github.com/atdr/github-boilerplate/issues/131)) ([c0f84c5](https://github.com/atdr/github-boilerplate/commit/c0f84c52193c5f3a41ef7316e140ad2a4239218b))
+* **deps:** Bump mdformat-frontmatter ([14a4a61](https://github.com/atdr/github-boilerplate/commit/14a4a610fe3ea04ca69d21c542f77f29279f3b69))
+* **deps:** Bump the "caller-pins" group with 2 updates across multiple ecosystems ([#132](https://github.com/atdr/github-boilerplate/issues/132)) ([14a4a61](https://github.com/atdr/github-boilerplate/commit/14a4a610fe3ea04ca69d21c542f77f29279f3b69))
+
 ## [1.7.0](https://github.com/atdr/github-boilerplate/compare/v1.6.0...v1.7.0) (2026-12-23)
 
 
