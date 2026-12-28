@@ -54,7 +54,9 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
 - **Commits and PR titles:** Conventional Commits with types
   `feat fix perf refactor test docs chore ci`. The list lives in
   `conventional.yml` and `check-conventions.py`; `tests/` fails if they
-  disagree.
+  disagree. The scope is optional and names the part touched: `template`,
+  `configure`, `auto-merge`, `standards`, `scripts`, `release`, or a reusable
+  workflow by its file name (`conventions`, `python-ci`).
 - **Versioning:** release-please, semver. A breaking change bumps the major
   version, a `feat` the minor, a `fix` the patch; STANDARDS.md (Versions, under
   the reusable workflows) says what counts as breaking. A change to a reusable

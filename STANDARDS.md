@@ -354,6 +354,23 @@ inherits through `extends`, or builds in code, reads as not set.
 shows in the changelog. `config-conventional`'s own default allows `build`,
 `style` and `revert`, so a config must set `type-enum` explicitly.
 
+### Commit scopes
+
+A scope is optional. It names the part of the project touched, such as a module,
+a command or a tool, and is left out when a change spans several parts. It does
+not repeat the type (`ci(ci)`, `docs(readme)`).
+
+Each repo lists its own scopes in `AGENTS.md`, ideally ten or fewer, and adds a
+new one in the PR that first uses it. Three mean the same everywhere and need no
+listing: `deps` for a dependency users install, `deps-dev` for tooling, and
+`main`, which release-please puts on release PRs.
+
+Nothing checks scopes: releases depend on the type alone, and Dependabot writes
+its own.
+
+**Why:** left open, scopes multiply. One repo's last 100 commits used 19 besides
+those three, and 11 of them appeared once, which tells a reader little.
+
 ### Linted twice
 
 - **PR title** (`amannn/action-semantic-pull-request`): on a squash merge the
@@ -470,13 +487,12 @@ read `vars` but not `secrets`.
 - **Prefixes are chosen for release-please** [dependabot-prefix]. A runtime
   dependency bump changes what users install, so it is `fix` and cuts a release.
   Development bumps are `chore` and release-silent. Actions bumps are `ci`. A
-  package with no runtime dependencies uses `chore(deps)` for both: Dependabot
-  misfiles some transitive dev dependencies as production. Otherwise the scope
-  is `deps` for what users install and `deps-dev` for tooling, the split
-  Dependabot makes itself with `include: scope`. That is a convention for
-  readers and not checked, since release-please goes by the type alone. An entry
-  that joins a multi-ecosystem group takes its prefixes from the group, the only
-  place Dependabot accepts them.
+  package with no runtime dependencies uses `chore(deps-dev)` for both:
+  Dependabot misfiles some transitive dev dependencies as production, and a
+  `fix` there would cut a release nobody needs. The scopes are the ones under
+  Commit scopes, the split Dependabot makes itself with `include: scope`. An
+  entry that joins a multi-ecosystem group takes its prefixes from the group,
+  the only place Dependabot accepts them.
 
 - **Group development minor and patch updates.** Production updates stay
   ungrouped, one reviewable PR each.
