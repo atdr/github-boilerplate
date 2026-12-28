@@ -893,7 +893,8 @@ def test_dependabot_bumps_each_action_once_across_directories():
 @pytest.mark.parametrize("overlay", ["node", "python"])
 def test_language_overlays_group_development_updates(overlay):
     config = yaml.safe_load((ROOT / f"template/{overlay}/.github/dependabot.yml").read_text())
-    (packages,) = [u for u in config["updates"] if u["package-ecosystem"] != "github-actions"]
+    others = {"github-actions", "pre-commit"}
+    (packages,) = [u for u in config["updates"] if u["package-ecosystem"] not in others]
     groups = list((packages.get("groups") or {}).values())
     assert {"dependency-type": "development", "update-types": ["minor", "patch"]} in groups
 
@@ -1068,7 +1069,7 @@ def test_prettier_without_mdformat_is_left_alone(repo):
     assert "markdown-formatter" not in rules(repo)
 
 
-@pytest.mark.parametrize("overlay", ["core", "node", "python"])
+@pytest.mark.parametrize("overlay", ["core", "node", "python", "tex"])
 def test_boilerplate_pins_move_together(overlay):
     # One PR per boilerplate release, not one per pinned workflow file.
     config = yaml.safe_load((ROOT / f"template/{overlay}/.github/dependabot.yml").read_text())
