@@ -22,9 +22,11 @@
 # either: a manual run can pick a PR branch's copy.
 #
 # Copilot's review usually finishes after CI, and no run it starts can start a
-# sweep. So while Copilot is still reviewing the head of a PR the sweep would
+# sweep. So until Copilot has reviewed the head of a PR the sweep would
 # otherwise merge, the sweep waits, going over every open PR again every 30
 # seconds for up to 10 minutes. A slower review waits for the hourly schedule.
+# Marking a draft ready asks Copilot for a review and starts pull-request.yml,
+# so that run's sweep is the one that waits.
 #
 # A merge made with GITHUB_TOKEN starts no `push` workflow, so after each merge
 # the sweep starts ci and checks on the default branch itself: a dispatch is one
@@ -99,7 +101,7 @@ jobs:
           [ -n "$default_branch" ] || exit 1
           # Rounds: each reads the open PRs afresh and goes over every one, so
           # a PR that becomes ready while the sweep waits still merges. Another
-          # round only while Copilot is still reviewing a PR it would merge.
+          # round only while Copilot has yet to review a PR it would merge.
           while :; do
             pending=
             # Empty fields print as "-": a tab is whitespace to `read`, so an
@@ -132,12 +134,15 @@ jobs:
               fi
               if [ "$latest" != "APPROVED $head_sha" ]; then
                 # Copilot's review runs as a check run on the head commit. While
-                # one has not completed, the sweep waits for its verdict. Only a
-                # wait: the merge still needs an approval of this head. A failed
-                # lookup is not counted as a review running.
+                # one has not completed, the sweep waits for its verdict. No check
+                # run at all counts as one to come: the ruleset asks for a review
+                # of every push, and it can start over a minute later, after the
+                # run that started this sweep. Only a wait: the merge still needs
+                # an approval of this head. A failed lookup is not waited for.
                 if ! running=$(gh api \
                   "repos/$REPO/commits/$head_sha/check-runs?check_name=copilot-pull-request-reviewer&per_page=100" \
-                  --jq '[.check_runs[] | select(.status != "completed")] | length'); then
+                  --jq 'if .check_runs == [] then 1
+                    else [.check_runs[] | select(.status != "completed")] | length end'); then
                   echo "::warning::#$number: could not tell whether Copilot is still reviewing it"
                   failed=1
                   continue
@@ -145,7 +150,7 @@ jobs:
                   pending="$pending #$number"
                   continue
                 fi
-                # No review running: one may have finished between the two
+                # No review to come: one may have finished between the two
                 # reads, so read the reviews once more before passing it over.
                 if ! latest=$(latest_review "$number"); then
                   echo "::warning::#$number: could not read its reviews"
@@ -217,13 +222,13 @@ jobs:
             [ -n "$pending" ] || break
             waited=$(($(date +%s) - start))
             if [ "$waited" -ge "$limit" ]; then
-              echo "::notice::Copilot is still reviewing$pending after ${waited}s; the hourly sweep looks again"
+              echo "::notice::Copilot has not finished reviewing$pending after ${waited}s; the hourly sweep looks again"
               break
             fi
             # Never past the limit, however long the round took.
             nap=$poll
             [ "$nap" -le $((limit - waited)) ] || nap=$((limit - waited))
-            echo "Copilot is still reviewing$pending; looking again in ${nap}s"
+            echo "Copilot has not finished reviewing$pending; looking again in ${nap}s"
             sleep "$nap"
           done
           exit "$failed"

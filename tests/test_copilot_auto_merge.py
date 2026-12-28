@@ -50,6 +50,14 @@ def test_starts_when_any_run_a_merge_waits_on_finishes(workflow):
     assert workflows == {"ci", "checks", "pull-request"}
 
 
+def test_marking_a_draft_ready_starts_a_run_the_sweep_follows(workflow):
+    # The sweep skips drafts, and CI has often finished before one is marked
+    # ready. Without this nothing but the schedule would look at the PR again.
+    on = yaml.safe_load((ROOT / ".github/workflows/pull-request.yml").read_text())
+    on = on.get("on", on.get(True))
+    assert "ready_for_review" in on["pull_request"]["types"]
+
+
 def test_permissions_are_minimal(workflow):
     assert workflow["permissions"] == {}
     for job in workflow["jobs"].values():
@@ -120,33 +128,37 @@ if [ "$1" = api ]; then
 			*) echo "wrong base: $arg" >&2; exit 1 ;;
 			esac
 			;;
-		# Copilot's review check run: pending-<sha> holds how many more lookups
-		# find it running and the PR it then approves ("-" for none).
+		# Copilot's review check run, completed unless a file says otherwise,
+		# read through the sweep's own --jq filter. pending-<sha> holds how many
+		# more lookups find it running and the PR it then approves ("-" for
+		# none); absent-<sha>, how many find no check run before that.
 		repos/*/check-runs\?*)
 			[ ! -f "$FAKE/checkruns-fail" ] || exit 1
 			sha=${arg#*/commits/}
 			sha=${sha%%/*}
+			status=completed
+			if [ -f "$FAKE/absent-$sha" ] && [ "$(cat "$FAKE/absent-$sha")" -gt 0 ]; then
+				echo $(($(cat "$FAKE/absent-$sha") - 1)) >"$FAKE/absent-$sha"
+				status=
 			# race-<sha> holds a PR whose approval lands just as the check
 			# run completes, after the sweep read its reviews.
-			if [ -f "$FAKE/race-$sha" ]; then
+			elif [ -f "$FAKE/race-$sha" ]; then
 				echo "APPROVED $sha" >>"$FAKE/reviews-$(cat "$FAKE/race-$sha")"
 				rm "$FAKE/race-$sha"
-				echo 0
 			elif [ -f "$FAKE/pending-$sha" ]; then
 				read -r left n <"$FAKE/pending-$sha"
 				if [ "$left" -gt 0 ]; then
-					echo 1
+					status=in_progress
 					left=$((left - 1))
 					echo "$left $n" >"$FAKE/pending-$sha"
 					if [ "$left" = 0 ] && [ "$n" != - ]; then
 						echo "APPROVED $sha" >>"$FAKE/reviews-$n"
 					fi
-				else
-					echo 0
 				fi
-			else
-				echo 0
 			fi
+			jq -n --arg s "$status" \
+				'{check_runs: (if $s == "" then [] else [{status: $s}] end)}' |
+				jq -r "${@: -1}"
 			;;
 		# Whether an open PR targets the merged branch: none unless a test says.
 		"repos/$REPO/pulls")
@@ -420,8 +432,26 @@ def test_a_review_still_running_is_waited_for(tmp_path):
     assert merges == [merge(1)]
     assert rounds(tmp_path) == 3
     assert sleeps(tmp_path) == ["sleep 30", "sleep 30"]
-    assert "Copilot is still reviewing #1; looking again in 30s" in result.stdout
+    assert "Copilot has not finished reviewing #1; looking again in 30s" in result.stdout
     assert "::warning" not in result.stdout
+
+
+def test_a_review_that_has_not_started_is_waited_for(tmp_path):
+    # Copilot's check run can appear after the run that started the sweep has
+    # finished: first none, then one running, then its approval.
+    (tmp_path / f"absent-{HEAD}").write_text("2\n")
+    result, merges = sweep(tmp_path, [pr(1)], {}, pending={HEAD: (1, 1)})
+    assert result.returncode == 0, result.stderr
+    assert merges == [merge(1)]
+    assert rounds(tmp_path) == 4
+
+
+def test_a_review_that_never_starts_is_given_up_on(tmp_path):
+    (tmp_path / f"absent-{HEAD}").write_text("99\n")
+    result, merges = sweep(tmp_path, [pr(1)], {}, wait=60)
+    assert result.returncode == 0, result.stderr
+    assert merges == []
+    assert rounds(tmp_path) == 3
 
 
 def test_a_pr_ready_while_waiting_merges_in_that_round(tmp_path):
@@ -485,7 +515,7 @@ def test_the_wait_stops_at_its_limit_without_merging(tmp_path):
     assert merges == []
     assert rounds(tmp_path) == 3
     assert sleeps(tmp_path) == ["sleep 30", "sleep 30"]
-    assert "::notice::Copilot is still reviewing #1 after 60s" in result.stdout
+    assert "::notice::Copilot has not finished reviewing #1 after 60s" in result.stdout
 
 
 def test_a_failed_check_run_lookup_warns_and_does_not_wait(tmp_path):
@@ -535,7 +565,7 @@ def test_the_limit_counts_the_api_calls_and_caps_the_last_sleep(tmp_path):
     assert result.returncode == 0, result.stderr
     assert merges == []
     assert sleeps(tmp_path) == ["sleep 30", "sleep 21"]
-    assert "::notice::Copilot is still reviewing #1 after 121s" in result.stdout
+    assert "::notice::Copilot has not finished reviewing #1 after 121s" in result.stdout
 
 
 def test_the_job_timeout_covers_the_wait(workflow):
