@@ -26,7 +26,7 @@ function search(repo) {
     const text = readFileSync(path, 'utf8');
     const json = name.endsWith('.json');
     // Not in JSON, where a comment is an error to report.
-    if (!(json ? /\S/ : /^\s*[^\s#]/m).test(text)) continue;
+    if (!(json ? /\S/ : /^[ \t]*[^\s#]/m).test(text)) continue;
     const data = json ? JSON.parse(text) : load(text);
     const config = PACKAGES.includes(name) ? data?.commitlint : data;
     if (config) return { name, config };
