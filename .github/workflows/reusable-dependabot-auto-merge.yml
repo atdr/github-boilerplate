@@ -51,20 +51,39 @@ jobs:
           # The highest bump in the PR, so a group holding one major is a major.
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
         run: |
+          # GitHub now and then fails one call with a server error, which should
+          # not turn the PR red. A call that fails every try still fails the job,
+          # the switch-off above all: auto-merge may still be on for a major.
+          retry() {
+            local try out
+            for try in 1 2 3; do
+              # Held back until the call succeeds: `gh api` prints an error's
+              # body to stdout, which must not end up in a captured value.
+              if out=$("$@"); then
+                [ -z "$out" ] || printf '%s\n' "$out"
+                return 0
+              fi
+              [ -z "$out" ] || printf '%s\n' "$out" >&2
+              echo "try $try of 3 failed: $*" >&2
+              [ "$try" = 3 ] || sleep 5
+            done
+            return 1
+          }
+
           case "$UPDATE_TYPE" in
           version-update:semver-patch|version-update:semver-minor) ;;
           *)
             # An earlier run may have switched auto-merge on for this PR. With
             # it already off, this exits 0 and changes nothing.
-            gh pr merge --disable-auto "$PR_URL"
+            retry gh pr merge --disable-auto "$PR_URL"
             echo "::notice::left for review: ${UPDATE_TYPE:-no update type} is not a patch or minor bump"
             exit 0
             ;;
           esac
-          allowed=$(gh api "repos/$REPO" --jq '.allow_auto_merge')
+          allowed=$(retry gh api "repos/$REPO" --jq '.allow_auto_merge')
           # No disable here: with the setting off, auto-merge cannot be on.
           if [ "$allowed" = false ]; then
             echo "::notice::left for review: auto-merge is off in this repo (configure.sh turns it on only where the ruleset requires the gates)"
             exit 0
           fi
-          gh pr merge --auto --squash "$PR_URL"
+          retry gh pr merge --auto --squash "$PR_URL"
