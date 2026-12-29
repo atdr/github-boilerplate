@@ -1,19 +1,22 @@
 What this repo's own copies of the template's workflows add, applied by
 apply.sh --self. Mostly for the Copilot auto-merge pilot, which no other repo
-has.
+has. Keep three lines of context on each side of a hunk, as `diff -u` writes:
+GNU patch ties a hunk with fewer after it to the end of the file.
 
 --- a/auto-merge.yml
 +++ b/auto-merge.yml
-@@ -3,5 +3,5 @@
+@@ -5,7 +5,7 @@
  # Dependabot's patch and minor bumps merge themselves once every required check
  # passes; majors wait for review. See atdr/github-boilerplate's STANDARDS.md.
  on:
 -  pull_request_target:
 +  pull_request_target: # zizmor: ignore[dangerous-triggers] nothing from the PR is checked out or run
  
+ permissions: {}
+ 
 --- a/checks.yml
 +++ b/checks.yml
-@@ -4,5 +4,8 @@
+@@ -6,6 +6,9 @@
    push:
      branches: [main]
    pull_request:
@@ -22,9 +25,10 @@ has.
 +  workflow_dispatch:
  
  permissions:
+   contents: read
 --- a/pull-request.yml
 +++ b/pull-request.yml
-@@ -2,5 +2,7 @@
+@@ -4,7 +4,9 @@
  
  on:
    pull_request:
@@ -33,3 +37,5 @@ has.
 +    # sweeps when this one finishes. The template has no such sweep, so omits it.
 +    types: [opened, edited, synchronize, reopened, ready_for_review]
  
+ permissions:
+   contents: read
