@@ -1233,7 +1233,13 @@ def test_catches_a_build_where_a_credential_can_be_minted(repo):
 @pytest.mark.parametrize(
     "permissions, flagged",
     [
-        *[({name: "write"}, True) for name in checker.PUBLISHING],
+        # Written out, not read from the checker, so that dropping one there fails.
+        ({"id-token": "write"}, True),
+        ({"contents": "write"}, True),
+        ({"packages": "write"}, True),
+        ({"deployments": "write"}, True),
+        ({"pages": "write"}, True),
+        ({"attestations": "write"}, True),
         ("write-all", True),
         ({"contents": "read", "pages": "write"}, True),
         ({"contents": "read", "id-token": "none"}, False),

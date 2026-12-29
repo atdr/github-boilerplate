@@ -491,6 +491,12 @@ GitHub's 30 day rerun window, and only while the artifact is kept (90 days by
 default, less if the repo sets it lower). After that, the version can only be
 published by hand.
 
+One workflow does not meet this yet: atdr/latex-build, which `template/tex`
+calls, compiles the document in the job that releases its PDF. Its checkout
+keeps no credentials and only the publishing steps are given the token, which is
+weaker than a job without it. The check below does not see it, since the compile
+runs from a script.
+
 `reusable-standards.yml` fails a job that holds one of those, its own or the
 workflow's, and installs or builds: `npm ci`, `install`, `pack`, `run` or
 `test`, `pip install`, `python -m build`, `python setup.py`, `uv sync`, `build`,
