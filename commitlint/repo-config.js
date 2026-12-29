@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import yaml from 'js-yaml';
+import { load } from 'js-yaml';
 
 const SHARED = '@atdr/github-boilerplate/commitlint';
 const RULE = 'atdr/scope-enum';
@@ -24,8 +24,10 @@ function search(repo) {
     const path = join(repo, name);
     if (!existsSync(path)) continue;
     const text = readFileSync(path, 'utf8');
-    if (!text.trim()) continue;
-    const data = name.endsWith('.json') ? JSON.parse(text) : yaml.load(text);
+    const json = name.endsWith('.json');
+    // Not in JSON, where a comment is an error to report.
+    if (!(json ? /\S/ : /^[ \t]*[^\s#]/m).test(text)) continue;
+    const data = json ? JSON.parse(text) : load(text);
     const config = PACKAGES.includes(name) ? data?.commitlint : data;
     if (config) return { name, config };
   }

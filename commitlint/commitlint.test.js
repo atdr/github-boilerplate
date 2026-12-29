@@ -100,13 +100,21 @@ for (const [name, text] of [
   ['.commitlintrc.yml', SCOPES],
 ]) {
   test(`scopes are read from ${name}`, () => {
-    // Neither an empty file nor a package.json that says nothing hides it.
-    const files = { 'package.json': '{}', '.commitlintrc': '', [name]: text };
-    const repo = checkout({ files });
-    assert.ok(ci('feat(sync): x', {}, repo).passed);
-    assert.equal(ci('feat(nope): x', {}, repo).passed, false);
+    // Nothing before it hides it: a file that is empty or all comments, or a
+    // package.json that says nothing.
+    for (const blank of ['', '# Nothing here.\n']) {
+      const files = { 'package.json': '{}', '.commitlintrc': blank, [name]: text };
+      const repo = checkout({ files });
+      assert.ok(ci('feat(sync): x', {}, repo).passed);
+      assert.equal(ci('feat(nope): x', {}, repo).passed, false);
+    }
   });
 }
+
+test('a broken JSON config fails, and does not hand over to the next one', () => {
+  const files = { '.commitlintrc.json': '# Not JSON.\n', '.commitlintrc.yaml': SCOPES };
+  assert.equal(ci('feat(sync): x', { files }).passed, false);
+});
 
 test('a repo config cannot loosen the rules', () => {
   const loose = `${SCOPES}  type-enum: [0]\n  type-empty: [0]\n`;
