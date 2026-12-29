@@ -109,7 +109,7 @@ render() {
 	else
 		sed -e "s#__OWNER__#$owner#g" \
 			-e "s#__REPO__#$repo#g" \
-			-e "s#@v[0-9][0-9.]* \# x-release-please-version#@$ref#g" \
+			-e "s#v[0-9][0-9.]* \# x-release-please-version#$ref#g" \
 			-e "s#Copyright (c) [0-9]\{4\}#Copyright (c) $(date +%Y)#" \
 			"$src/$rel" >"$dest"
 		[ ! -x "$src/$rel" ] || chmod +x "$dest"
@@ -200,7 +200,7 @@ echo
 echo "Next:"
 case "$overlay" in
 node)
-	echo "  npm install --save-dev husky @commitlint/cli @commitlint/config-conventional prettier"
+	echo "  npm install --save-dev husky prettier 'github:atdr/github-boilerplate#$ref'"
 	echo "  npm pkg set scripts.prepare=husky"
 	echo "  define the npm scripts ci.yml runs (lint, format:check, test) and coverage (writes lcov.info)"
 	;;

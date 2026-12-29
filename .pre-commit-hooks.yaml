@@ -1,0 +1,7 @@
+# Makes this repo a pre-commit hook repo, for repos that do not use Node.
+- id: commitlint
+  name: commitlint
+  description: Checks a commit message as reusable-commit-messages.yml does in CI
+  language: node
+  entry: atdr-commitlint --edit
+  stages: [commit-msg]

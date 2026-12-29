@@ -1,0 +1,23 @@
+# This repo's commit scopes. AGENTS.md says what each covers.
+extends:
+  - '@atdr/github-boilerplate/commitlint'
+rules:
+  atdr/scope-enum:
+    - 2
+    - always
+    # The scripts people run
+    - - configure
+      - apply
+      - template-drift
+      # The template, and an overlay alone
+      - template
+      - template/node
+      - template/python
+      - template/tex
+      # The reusable workflows, without their prefix, and what each one runs
+      - commit-messages
+      - standards
+      - markdown
+      - node-ci
+      - python-ci
+      - auto-merge

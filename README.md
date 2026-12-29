@@ -21,6 +21,8 @@ counts.
 - **A template**: a shared core (issue and PR templates, Dependabot,
   `SECURITY.md`, `AGENTS.md`, lint settings, caller workflows) plus an overlay
   for Node, Python or TeX.
+- **A shared commitlint config**, used in CI and in local hooks, to which each
+  repo adds its own commit scopes.
 - **Repository settings** as code: squash only merges, security features, a
   branch ruleset that requires the CI gates, and a tag ruleset that keeps
   release tags from moving.

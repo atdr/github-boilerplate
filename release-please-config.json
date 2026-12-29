@@ -29,6 +29,29 @@
         {
           "type": "generic",
           "path": "template/python/.github/workflows/ci.yml"
+        },
+        {
+          "type": "generic",
+          "path": "template/python/.pre-commit-config.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "template/tex/.pre-commit-config.yaml"
+        },
+        {
+          "type": "json",
+          "path": "package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages[''].version"
         }
       ]
     }

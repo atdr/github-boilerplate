@@ -25,10 +25,8 @@ from typing import NamedTuple
 
 import yaml
 
-# The workflow that checks commit messages, by its name up to 2.x as well.
-COMMIT_MESSAGES = re.compile(r"/(reusable-commit-messages|conventional)\.yml(@|$)")
-# The single list of commit types. reusable-commit-messages.yml's `types` default must
-# match it, and so must every commitlint or pre-commit config.
+# The list of commit types, also in commitlint/config.js. Every commitlint or
+# pre-commit config must match it, or extend that one.
 COMMIT_TYPES = ["feat", "fix", "perf", "refactor", "test", "docs", "chore", "ci"]
 
 # Every rule an exemption may name. conventions-exempt, which reports mistakes in
@@ -72,6 +70,7 @@ COMMITLINT_DATA = [
     ".commitlintrc.yml",
 ]
 COMMITLINT_PACKAGES = ["package.json", "package.yaml"]
+COMMITLINT_SHARED = "@atdr/github-boilerplate/commitlint"
 
 
 class Findings:
@@ -1015,18 +1014,6 @@ def check_workflows(root: Path, f: Findings) -> None:
                 "it rejects the whole file, so no job starts and no check reports",
             )
 
-        # A types override would split the one commit type list in two.
-        for job_id, job in jobs.items():
-            uses = str(job.get("uses", ""))
-            if COMMIT_MESSAGES.search(uses):
-                if "types" in as_dict(job.get("with")):
-                    f.add(
-                        path,
-                        "commit-types",
-                        f"job {job_id!r} overrides the commit message workflow's types; "
-                        "change the list in github-boilerplate instead",
-                    )
-
 
 # The updates auto-merge.yml merges by itself. Majors wait for a review anyway.
 AUTO_MERGED_DAYS = ("default-days", "semver-minor-days", "semver-patch-days")
@@ -1200,8 +1187,13 @@ def type_list(text: str) -> list[str] | None:
 
 def type_enum(config: dict) -> list[str] | None:
     """The types a parsed commitlint config allows, or None where it leaves the
-    rule out, does not make it an error (level 2) or lists types to forbid."""
-    rule = as_list(as_dict(config.get("rules")).get("type-enum"))
+    rule out, does not make it an error (level 2) or lists types to forbid. One
+    that extends the shared config has its types unless it sets its own."""
+    rules = as_dict(config.get("rules"))
+    extends = config.get("extends")
+    if "type-enum" not in rules and COMMITLINT_SHARED in (as_list(extends) or [extends]):
+        return COMMIT_TYPES
+    rule = as_list(rules.get("type-enum"))
     if len(rule) < 3 or rule[0] != 2 or rule[1] != "always":
         return None
     return [str(commit_type) for commit_type in as_list(rule[2])]
@@ -1252,8 +1244,9 @@ def check_commit_types(root: Path, f: Findings) -> None:
             f.add(
                 path,
                 "commit-types",
-                "set a type-enum rule at level 2, always; config-conventional's own list allows "
-                "build, style and revert, which the standard does not",
+                f"extend {COMMITLINT_SHARED} in .commitlintrc.yaml, or set a type-enum rule at "
+                "level 2, always; config-conventional's own list allows build, style and revert, "
+                "which the standard does not",
             )
         elif sorted(types) != sorted(COMMIT_TYPES):
             f.add(

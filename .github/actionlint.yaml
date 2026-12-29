@@ -4,6 +4,9 @@
 # to that one message in the files that use it; drop this once actionlint
 # learns the property.
 paths:
+  .github/workflows/reusable-commit-messages.yml:
+    ignore:
+      - 'property "workflow_sha" is not defined'
   .github/workflows/reusable-standards.yml:
     ignore:
       - 'property "workflow_sha" is not defined'

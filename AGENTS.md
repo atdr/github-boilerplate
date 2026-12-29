@@ -16,6 +16,7 @@ python scripts/check-conventions.py .       # this repo against its own rules
 actionlint .github/workflows/*.yml template/*/.github/workflows/*.yml
 zizmor --offline --config zizmor.yml .github/workflows/*.yml template/*/.github/workflows/*.yml
 ruff check . && ruff format --check .
+npm ci && npm test                          # the shared commitlint config
 shellcheck scripts/*.sh && shellcheck --shell=sh template/node/.husky/*
 npx markdownlint-cli2 && mdformat --check .
 
@@ -48,6 +49,12 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
 - `scripts/check-conventions.py` enforces the checkable rules in `STANDARDS.md`.
   `reusable-standards.yml` fetches it from this repo at the caller's pinned
   commit (`job.workflow_sha`) rather than copying it into each repo.
+- `package.json` makes this repo an npm package, `@atdr/github-boilerplate`,
+  that is never published: Node repos install it from GitHub by tag, and
+  pre-commit does through `.pre-commit-hooks.yaml`. It holds shared tool
+  configs, one export each, and `files` keeps everything else out.
+  `commitlint/config.js` is the first. `commitlint/ci.js` is what
+  `reusable-commit-messages.yml` runs, from the caller's pinned commit.
 - `settings/` holds the repository settings as data: merge types and the Actions
   token (`repository.json`, `actions-workflow.json`), security features, the
   branch ruleset, the release tag ruleset and the Actions policy that lets
@@ -61,11 +68,13 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
 - **Git workflow:** GitHub Flow, `<type>/<description>` branches, squash PRs.
 - **Commits and PR titles:** Conventional Commits with types
   `feat fix perf refactor test docs chore ci`. The list lives in
-  `reusable-commit-messages.yml` and `check-conventions.py`; `tests/` fails if
-  they disagree. The scope is optional and names the part touched: `template`,
-  `configure`, `auto-merge`, `standards`, `scripts`, `release`, or a reusable
-  workflow by its file name without `reusable-` (`commit-messages`,
-  `python-ci`).
+  `commitlint/config.js` and `check-conventions.py`; `tests/` fails if they
+  disagree. The scope is optional and has to be one in `.commitlintrc.yaml`: a
+  script people run (`configure` covers `settings/` too), the template or one
+  overlay of it (`template/node`), or a reusable workflow by its file name
+  without `reusable-`. `commit-messages` includes `commitlint/` and the
+  pre-commit hook, `standards` includes `STANDARDS.md` and its check, and
+  `auto-merge` is Dependabot's and the Copilot pilot.
 - **Versioning:** release-please, semver. A breaking change bumps the major
   version, a `feat` the minor, a `fix` the patch; STANDARDS.md (Versions, under
   the reusable workflows) says what counts as breaking. A change to a reusable
@@ -75,7 +84,8 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
   `template/` and README.md ends in `# x-release-please-version` and its file is
   listed in `release-please-config.json`'s `extra-files`, so the release PR
   rewrites the pins to the version it releases. `apply.sh` strips the marker. A
-  test checks both halves.
+  test checks both halves. The `rev:` of the template's commit hook is a pin
+  too, and `package.json`'s version moves with the release.
 - **Copied files need porting:** a template change other than a pin reaches
   existing repos only when someone copies it across, and a release bump in those
   repos does not bring it. Whenever a change touches `template/`, warn the user

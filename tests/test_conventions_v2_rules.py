@@ -97,10 +97,6 @@ WRONG = ["text", "3", "[1, [2], {a: 1}, null]", "{a: 1, b: [1], c: {d: null}}", 
         ),
         (".github/workflows/w.yml", "jobs: {a: {name: w gate, needs: WRONG}, b: WRONG, c: {}}"),
         (".github/workflows/w.yml", "jobs: {a: {name: w gate}, b: {needs: WRONG}}"),
-        (
-            ".github/workflows/w.yml",
-            "jobs: {a: {uses: ./reusable-commit-messages.yml, with: WRONG}}",
-        ),
         (".github/dependabot.yml", "updates: WRONG"),
         (
             ".github/dependabot.yml",
@@ -184,6 +180,20 @@ def test_reads_the_type_list_of_every_commitlint_data_file(tmp_path, path, rende
 def test_catches_a_commitlintrc_that_sets_no_type_list(tmp_path, rules):
     (finding,) = commit_type_findings(tmp_path, ".commitlintrc.json", json.dumps({"rules": rules}))
     assert "set a type-enum rule" in finding
+
+
+@pytest.mark.parametrize(
+    "extends, rules, passes",
+    [
+        ([checker.COMMITLINT_SHARED], {"atdr/scope-enum": [2, "always", ["a"]]}, True),
+        (checker.COMMITLINT_SHARED, None, True),
+        ([checker.COMMITLINT_SHARED], {"type-enum": [2, "always", ["feat"]]}, False),
+        (["@commitlint/config-conventional"], None, False),
+    ],
+)
+def test_a_config_that_extends_the_shared_one_has_its_types(tmp_path, extends, rules, passes):
+    text = json.dumps({"extends": extends, "rules": rules})
+    assert (commit_type_findings(tmp_path, ".commitlintrc.json", text) == []) is passes
 
 
 @pytest.mark.parametrize(

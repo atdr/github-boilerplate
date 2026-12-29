@@ -217,6 +217,20 @@ def test_a_commit_pin_is_its_release_and_not_drift(boilerplate, comment):
     assert "note:" not in result.stdout
 
 
+def test_a_moved_hook_rev_is_not_drift(boilerplate):
+    hooks = "repos:\n  - repo: https://github.com/atdr/github-boilerplate\n    rev: {}\n"
+    marked = hooks.format("v1.10.0 # x-release-please-version")
+    release(boilerplate, "1.11.0", {"template/core/.pre-commit-config.yaml": marked})
+    repo = copy_at(boilerplate, "v1.11.0")
+    copied = repo / ".pre-commit-config.yaml"
+    assert copied.read_text() == hooks.format("v1.11.0")
+    copied.write_text(hooks.format("v1.12.0"))
+    result = drift(boilerplate, str(repo))
+    assert result.returncode == CLEAN, result.stdout
+    copied.write_text(hooks.format("v1.11.0") + "# edited\n")
+    assert drift(boilerplate, str(repo)).returncode == DRIFT
+
+
 def test_a_commit_pin_wins_over_a_wrong_comment(boilerplate):
     repo = copy_at(boilerplate, "v1.0.0")
     pin(repo, git(boilerplate, "rev-parse", "v1.0.0") + " # v1.1.0")

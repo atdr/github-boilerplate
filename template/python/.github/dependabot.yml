@@ -54,10 +54,11 @@ updates:
       github-boilerplate:
         patterns:
           - 'atdr/github-boilerplate*'
-  # The mdformat pins in .pre-commit-config.yaml: the hook's `rev`, which
-  # Dependabot names after the repo URL, and its plugins. CI installs its own
-  # copies from the atdr/github-boilerplate release that checks.yml pins, so the
-  # two can differ until the next release arrives. The other hooks are left out:
+  # Two of the hooks in .pre-commit-config.yaml: atdr/github-boilerplate's commit
+  # check, and mdformat with its plugins. Dependabot names a hook after its repo
+  # URL. CI takes its own copies from the atdr/github-boilerplate release that the
+  # workflows pin, so hook and CI can differ until both bumps are merged. The
+  # other hooks are left out:
   # ruff's `rev` has to equal the pin in pyproject.toml.
   - package-ecosystem: pre-commit
     directory: /
@@ -67,8 +68,11 @@ updates:
       prefix: chore(deps-dev)
     cooldown:
       default-days: 3
+      exclude:
+        - '*atdr/*'
     allow:
       - dependency-name: '*mdformat*'
+      - dependency-name: '*atdr/github-boilerplate*'
     groups:
       mdformat:
         patterns:

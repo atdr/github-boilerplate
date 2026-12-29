@@ -17,3 +17,6 @@ venv/
 .DS_Store
 .vscode/
 .idea/
+
+# Node (the commitlint config and its tests)
+node_modules/

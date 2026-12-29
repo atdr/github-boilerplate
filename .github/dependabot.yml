@@ -66,6 +66,24 @@ updates:
     # Equal to the pip entry's, so both offer a release in the same week.
     cooldown:
       default-days: 3
+  # The shared commitlint config, which CI runs in every caller and their local
+  # hooks install, so a bump releases.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Three days before a new release is offered, as for actions: patch and
+    # minor bumps auto-merge (auto-merge.yml).
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps-dev)
+    # Released together, at one version.
+    groups:
+      commitlint:
+        patterns:
+          - '@commitlint/*'
   # This repo's own test and lint tools. Nobody downstream runs them.
   - package-ecosystem: pip
     directory: /
