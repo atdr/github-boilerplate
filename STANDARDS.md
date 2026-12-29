@@ -467,29 +467,32 @@ in an environment (`npm-release`, `pypi`) limited to `main`, and sets the
 environment's `url` to the version it published, so each deployment on the
 environment's page links to its release on the registry.
 
-No dependency install or build runs in a job that holds `id-token: write`. A
-`build` job with `contents: read` builds and uploads the result as an artifact
-(the `dist/` from `uv build`, or the tarball from `npm ci` then `npm pack`), and
-the publish job downloads it and only publishes, with no checkout. A
-dependency's install script or a build backend then never runs where a registry
-credential can be minted. `npm publish <tarball>` runs no package scripts, and
-`npm pack` runs `prepack` and `prepare` but never `prepublishOnly`, so a
-package's build belongs in `prepack`; a package that builds only in
-`prepublishOnly` publishes without that build's output until it moves. The Node
-template publishes one package from the repo root; a repo of npm workspaces
-packs several tarballs, and the publish job refuses them. It also refuses a
-tarball with any entry outside `package/` or more than one manifest, and one
-whose `publishConfig` sets anything but `access`, `tag` or `provenance`, since
-npm would apply a registry or TLS setting from it to the OIDC exchange. The
-trusted publisher still sees the same workflow file and environment, since both
-jobs are in the caller's file and only the publish job names the environment. A
-failed publish job reruns from the same artifact, but only within GitHub's 30
-day rerun window, and only while the artifact is kept (90 days by default, less
-if the repo sets it lower). After that, the version can only be published by
-hand.
+No dependency install or build runs in a job that can publish: one that holds
+`id-token`, `contents`, `packages`, `deployments`, `pages` or `attestations` as
+`write`. The first mints a registry credential, and the rest let the job's own
+token push a commit, replace a release's files, push a package, deploy a site or
+sign an artifact as built here. A `build` job with `contents: read` builds and
+uploads the result as an artifact (the `dist/` from `uv build`, or the tarball
+from `npm ci` then `npm pack`), and the publish job downloads it and only
+publishes, with no checkout. A dependency's install script or a build backend
+then never runs where it could publish something itself. `npm publish <tarball>`
+runs no package scripts, and `npm pack` runs `prepack` and `prepare` but never
+`prepublishOnly`, so a package's build belongs in `prepack`; a package that
+builds only in `prepublishOnly` publishes without that build's output until it
+moves. The Node template publishes one package from the repo root; a repo of npm
+workspaces packs several tarballs, and the publish job refuses them. It also
+refuses a tarball with any entry outside `package/` or more than one manifest,
+and one whose `publishConfig` sets anything but `access`, `tag` or `provenance`,
+since npm would apply a registry or TLS setting from it to the OIDC exchange.
+The trusted publisher still sees the same workflow file and environment, since
+both jobs are in the caller's file and only the publish job names the
+environment. A failed publish job reruns from the same artifact, but only within
+GitHub's 30 day rerun window, and only while the artifact is kept (90 days by
+default, less if the repo sets it lower). After that, the version can only be
+published by hand.
 
-`reusable-standards.yml` fails a job that holds `id-token: write`, its own or
-the workflow's, and installs or builds: `npm ci`, `install`, `pack`, `run` or
+`reusable-standards.yml` fails a job that holds one of those, its own or the
+workflow's, and installs or builds: `npm ci`, `install`, `pack`, `run` or
 `test`, `pip install`, `python -m build`, `python setup.py`, `uv sync`, `build`,
 `pip`, `add`, `lock` or `tool`, `uvx`, or a `uv run` without `--no-sync` or with
 `--with`. It reads each step as the shell would: a command after `sudo`, `env`,

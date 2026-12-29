@@ -1120,8 +1120,8 @@ PUBLISHERS = {
 
 @pytest.mark.parametrize("path, job", PUBLISHERS.items())
 def test_publishing_jobs_are_checked(path, job):
-    # The publish-build rule skips any job without id-token: write, so the
-    # job that actually publishes must be one that holds it.
+    # The publish-build rule skips any job that cannot publish, so the job that
+    # actually publishes must be one that holds id-token: write.
     jobs = yaml.safe_load((ROOT / path).read_text())["jobs"]
     assert jobs[job]["permissions"] == {"id-token": "write"}
 
@@ -1230,14 +1230,29 @@ def test_catches_a_build_where_a_credential_can_be_minted(repo):
     assert "publish-build" in rules(repo)
 
 
-@pytest.mark.parametrize("permissions", [{"id-token": "write"}, "write-all"])
-def test_catches_a_build_under_workflow_level_id_token(repo, permissions):
-    def build_in_inheriting_job(w):
-        w["permissions"] = permissions
-        del w["jobs"]["build"]["permissions"]
+@pytest.mark.parametrize(
+    "permissions, flagged",
+    [
+        *[({name: "write"}, True) for name in checker.PUBLISHING],
+        ("write-all", True),
+        ({"contents": "read", "pages": "write"}, True),
+        ({"contents": "read", "id-token": "none"}, False),
+        ({"issues": "write", "pull-requests": "write"}, False),
+        ("read-all", False),
+        ({}, False),
+    ],
+)
+@pytest.mark.parametrize("level", ["workflow", "job"])
+def test_a_job_that_can_publish_does_not_build(repo, level, permissions, flagged):
+    def set_permissions(w):
+        if level == "job":
+            w["jobs"]["build"]["permissions"] = permissions
+        else:
+            w["permissions"] = permissions
+            del w["jobs"]["build"]["permissions"]
 
-    edit_yaml(repo / ".github/workflows/publish-release.yml", build_in_inheriting_job)
-    assert "publish-build" in rules(repo)
+    edit_yaml(repo / ".github/workflows/publish-release.yml", set_permissions)
+    assert ("publish-build" in rules(repo)) is flagged
 
 
 def test_prerelease_runs_queue_per_version():
