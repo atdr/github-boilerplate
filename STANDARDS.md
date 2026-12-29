@@ -492,8 +492,8 @@ default, less if the repo sets it lower). After that, the version can only be
 published by hand.
 
 One workflow does not meet this yet: atdr/latex-build, which `template/tex`
-calls, compiles the document in the job that releases its PDF. Its checkout
-keeps no credentials and only the publishing steps are given the token, which is
+calls, compiles the document in the job that releases its PDF. The compile step
+is not given the token and the checkout does not leave it behind, which is
 weaker than a job without it. The check below does not see it, since the compile
 runs from a script.
 
