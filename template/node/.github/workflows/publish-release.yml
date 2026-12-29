@@ -1,3 +1,5 @@
+# Copied from atdr/github-boilerplate's template. It calls no reusable workflow
+# from there, so every template change to it is copied across by hand.
 name: publish-release
 
 on:

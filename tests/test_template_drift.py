@@ -329,6 +329,8 @@ def test_a_checkout_older_than_the_pin_does_not_guess_the_move(boilerplate):
     [
         ("node", "atdr/github-boilerplate/.github/workflows/node-ci.yml@v1.0.0"),
         ("python", "atdr/github-boilerplate/.github/workflows/python-ci.yml@v1.0.0"),
+        ("node", "atdr/github-boilerplate/.github/workflows/reusable-node-ci.yml@v1.0.0"),
+        ("python", "atdr/github-boilerplate/.github/workflows/reusable-python-ci.yml@v1.0.0"),
         ("tex", "atdr/latex-build/.github/workflows/build.yml@v1"),
     ],
 )

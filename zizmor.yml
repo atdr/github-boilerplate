@@ -16,4 +16,4 @@ rules:
       # copies in .github/workflows carry an inline ignore instead, but this one
       # is copied into callers, and an inline comment would travel with it.
       # zizmor matches the file name alone here, not its directory.
-      - auto-merge.yml:6:3
+      - auto-merge.yml:8:3

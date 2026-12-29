@@ -3,7 +3,7 @@
 # Runs the caller's own npm scripts, so what CI checks is what `npm run` checks
 # locally. Each script in `scripts` must exist: a missing one fails rather
 # than being skipped, because a check that cannot fail proves nothing.
-name: node-ci
+name: reusable-node-ci
 
 on:
   workflow_call:

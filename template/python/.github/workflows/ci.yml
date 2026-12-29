@@ -1,3 +1,5 @@
+# Copied from atdr/github-boilerplate's template. Dependabot updates the version
+# of the reusable workflow it calls; any other change is copied across by hand.
 name: ci
 
 on:
@@ -20,7 +22,7 @@ concurrency:
 
 jobs:
   python:
-    uses: atdr/github-boilerplate/.github/workflows/python-ci.yml@v2.1.0 # x-release-please-version
+    uses: atdr/github-boilerplate/.github/workflows/reusable-python-ci.yml@v2.1.0 # x-release-please-version
     with:
       # Every version requires-python in pyproject.toml admits.
       python-versions: '["3.11", "3.12", "3.13", "3.14", "3.15"]'

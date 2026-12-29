@@ -1,3 +1,5 @@
+# Copied from atdr/github-boilerplate's template. Dependabot updates the version
+# of the reusable workflow it calls; any other change is copied across by hand.
 name: pull-request
 
 on:
@@ -15,11 +17,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  conventional:
+  commit-messages:
     # `edited` also fires for closed and merged PRs, where the commit range no
     # longer resolves after a squash merge.
     if: github.event.pull_request.state == 'open'
-    uses: atdr/github-boilerplate/.github/workflows/conventional.yml@v2.1.0 # x-release-please-version
+    uses: atdr/github-boilerplate/.github/workflows/reusable-commit-messages.yml@v2.1.0 # x-release-please-version
 
   # The one check branch protection requires from this workflow. Requiring the
   # jobs above by name would tie the ruleset to job names inside another
@@ -29,7 +31,7 @@ jobs:
     # Not always(): a run superseded by a newer one is cancelled, and its gate
     # would report a failure on the same commit the newer run is checking.
     if: ${{ !cancelled() }}
-    needs: [conventional]
+    needs: [commit-messages]
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:

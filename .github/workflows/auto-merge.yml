@@ -1,5 +1,9 @@
+# Generated from template/core/.github/workflows/auto-merge.yml by scripts/apply.sh --self.
+# Edit that file, or scripts/self.patch for what only this repo needs.
 name: auto-merge
 
+# Dependabot's patch and minor bumps merge themselves once every required check
+# passes; majors wait for review. See atdr/github-boilerplate's STANDARDS.md.
 on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] nothing from the PR is checked out or run
 
@@ -11,7 +15,7 @@ concurrency:
 
 jobs:
   dependabot:
-    uses: ./.github/workflows/dependabot-auto-merge.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
+    uses: ./.github/workflows/reusable-dependabot-auto-merge.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
     permissions:
       contents: write
       pull-requests: write

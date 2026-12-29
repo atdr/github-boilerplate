@@ -8,7 +8,7 @@ Usage: audit-requirements.py OUT_PREFIX EXPORT [EXPORT ...]
 Reads one or more `uv export --format requirements-txt` files, hashed, and
 writes what pip-audit should check to OUT_PREFIX-1.txt, OUT_PREFIX-2.txt and
 so on, each to be audited on its own. Runs in
-.github/workflows/python-ci.yml's audit job, which fetches it from this repo at
+.github/workflows/reusable-python-ci.yml's audit job, which fetches it from this repo at
 the caller's pinned commit. Standard library only, apart from tomli on Python
 3.10: it runs on the runner's interpreter, beside nothing but pip-audit.
 

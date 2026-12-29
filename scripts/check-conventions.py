@@ -10,7 +10,7 @@ and STANDARDS.md has a section per rule saying why.
 A repo lists files it does not own in .github/conventions-exempt.yml. Findings
 about them are printed as skipped and do not fail the check.
 
-Runs in CI through .github/workflows/conventions.yml, and locally by hand.
+Runs in CI through .github/workflows/reusable-standards.yml, and locally by hand.
 Exits 1 if anything fails.
 """
 
@@ -25,7 +25,9 @@ from typing import NamedTuple
 
 import yaml
 
-# The single list of commit types. conventional.yml's `types` default must
+# The workflow that checks commit messages, by its name up to 2.x as well.
+COMMIT_MESSAGES = re.compile(r"/(reusable-commit-messages|conventional)\.yml(@|$)")
+# The single list of commit types. reusable-commit-messages.yml's `types` default must
 # match it, and so must every commitlint or pre-commit config.
 COMMIT_TYPES = ["feat", "fix", "perf", "refactor", "test", "docs", "chore", "ci"]
 
@@ -222,7 +224,7 @@ def runs_on_default_branch(workflow: dict) -> bool:
     if others != {"push"}:
         return bool(others)
     on = trigger_block(workflow)
-    # conventions.yml passes the real name. Run by hand, the house rule holds.
+    # reusable-standards.yml passes the real name. Run by hand, the house rule holds.
     branch = os.environ.get("DEFAULT_BRANCH") or "main"
     return push_reaches(on["push"] if isinstance(on, dict) else None, branch)
 
@@ -1016,12 +1018,12 @@ def check_workflows(root: Path, f: Findings) -> None:
         # A types override would split the one commit type list in two.
         for job_id, job in jobs.items():
             uses = str(job.get("uses", ""))
-            if uses.endswith("/conventional.yml") or "/conventional.yml@" in uses:
+            if COMMIT_MESSAGES.search(uses):
                 if "types" in as_dict(job.get("with")):
                     f.add(
                         path,
                         "commit-types",
-                        f"job {job_id!r} overrides conventional.yml's types; "
+                        f"job {job_id!r} overrides the commit message workflow's types; "
                         "change the list in github-boilerplate instead",
                     )
 

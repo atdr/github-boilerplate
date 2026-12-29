@@ -317,8 +317,8 @@ def test_concurrency_uses_the_default_branch_ci_passes(tmp_path, monkeypatch):
 
 
 def test_conventions_workflow_passes_the_default_branch():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/conventions.yml").read_text())
-    step = workflow["jobs"]["conventions"]["steps"][-1]
+    workflow = yaml.safe_load((ROOT / ".github/workflows/reusable-standards.yml").read_text())
+    step = workflow["jobs"]["standards"]["steps"][-1]
     assert "check-conventions.py" in step["run"]
     assert step["env"] == {"DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}"}
 
@@ -692,7 +692,7 @@ def test_the_documented_exemptions_are_valid(repo):
 
 
 def test_conventional_types_match_the_checker():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/conventional.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/reusable-commit-messages.yml").read_text())
     default = workflow[True]["workflow_call"]["inputs"]["types"]["default"]
     assert default.split() == checker.COMMIT_TYPES
 
@@ -841,8 +841,22 @@ def test_apply_pins_and_strips_markers_after_a_release(tmp_path):
         capture_output=True,
     )
     ci = (target / ".github/workflows/ci.yml").read_text()
-    assert "node-ci.yml@v0.3.1\n" in ci
+    assert "reusable-node-ci.yml@v0.3.1\n" in ci
     assert "x-release-please-version" not in ci
+
+
+def test_this_repos_workflow_copies_match_the_template(tmp_path):
+    copy = tmp_path / "boilerplate"
+    for part in ("scripts", "template/core/.github/workflows"):
+        shutil.copytree(ROOT / part, copy / part)
+    generated = copy / ".github/workflows"
+    generated.mkdir(parents=True)
+    subprocess.run(apply_command("--self", root=copy), check=True, capture_output=True)
+    names = {p.name for p in (ROOT / "template/core/.github/workflows").iterdir()}
+    assert {p.name for p in generated.iterdir()} == names
+    for name in names:
+        committed = (ROOT / ".github/workflows" / name).read_text()
+        assert committed == (generated / name).read_text(), f"{name}: run scripts/apply.sh --self"
 
 
 def test_apply_ignores_a_non_github_remote(tmp_path):
@@ -1255,7 +1269,7 @@ def test_uv_project_on_the_uv_ecosystem_passes(tmp_path):
 def test_python_ci_runs_every_tool_through_the_chosen_installer():
     # Each job detects uv.lock, installs uv only then, and runs ruff and pytest
     # behind $RUN, which is `uv run --locked` with a lock and empty without.
-    workflow = yaml.safe_load((ROOT / ".github/workflows/python-ci.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/reusable-python-ci.yml").read_text())
     for job_id, job in workflow["jobs"].items():
         # Neither runs a tool of the project: one looks for uv.lock, the other
         # only runs where there is none.
@@ -1278,15 +1292,17 @@ def test_python_ci_runs_every_tool_through_the_chosen_installer():
 
 
 def python_ci_audit_step(name: str, job_id: str = "audit") -> str:
-    job = yaml.safe_load((ROOT / ".github/workflows/python-ci.yml").read_text())["jobs"][job_id]
+    job = yaml.safe_load((ROOT / ".github/workflows/reusable-python-ci.yml").read_text())["jobs"][
+        job_id
+    ]
     return next(s["run"] for s in job["steps"] if s.get("name") == name)
 
 
 def test_python_ci_audits_in_its_own_job_like_node_ci():
-    # Same input name and default as node-ci, so a caller opts out of either
+    # Same input name and default as reusable-node-ci, so a caller opts out of either
     # the same way, and a job of its own outside the version matrix.
-    python = yaml.safe_load((ROOT / ".github/workflows/python-ci.yml").read_text())
-    node = yaml.safe_load((ROOT / ".github/workflows/node-ci.yml").read_text())
+    python = yaml.safe_load((ROOT / ".github/workflows/reusable-python-ci.yml").read_text())
+    node = yaml.safe_load((ROOT / ".github/workflows/reusable-node-ci.yml").read_text())
     for workflow in (python, node):
         audit = workflow[True]["workflow_call"]["inputs"]["audit"]
         assert audit["type"] == "boolean" and audit["default"] is True
@@ -1310,7 +1326,9 @@ def test_python_ci_blocks_on_runtime_and_reports_development_advisories():
     assert "pip-audit --progress-spinner off $args || status=1" in development
     assert "exit" not in development.split("done 3<")[1]
     assert "::error title=Development dependency advisory::" in development
-    job = yaml.safe_load((ROOT / ".github/workflows/python-ci.yml").read_text())["jobs"]["audit"]
+    job = yaml.safe_load((ROOT / ".github/workflows/reusable-python-ci.yml").read_text())["jobs"][
+        "audit"
+    ]
     assert not any(s.get("continue-on-error") for s in job["steps"])
 
 
@@ -1355,7 +1373,7 @@ def test_python_ci_audit_runs_the_no_lock_runtime_tree_per_matrix_python():
     # so each python-versions entry gets a job of its own. setup-python
     # resolves the entry (3.x, a range, pypy3.10) and python-path names the
     # interpreter it chose; nothing here matches versions itself.
-    workflow = yaml.safe_load((ROOT / ".github/workflows/python-ci.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/reusable-python-ci.yml").read_text())
     plan = workflow["jobs"]["audit-plan"]
     assert plan["if"] == "inputs.audit"
     assert plan["outputs"]["lock"] == "${{ steps.tool.outputs.uv }}"
@@ -1385,7 +1403,9 @@ def test_python_ci_audit_fails_closed_on_the_runtime_tree():
     # without a project or a site-packages to read, and the audit job's own
     # runtime step, the only one that may report nothing to audit, runs only
     # on a uv export.
-    audit = yaml.safe_load((ROOT / ".github/workflows/python-ci.yml").read_text())["jobs"]["audit"]
+    audit = yaml.safe_load((ROOT / ".github/workflows/reusable-python-ci.yml").read_text())["jobs"][
+        "audit"
+    ]
     runtime = next(s for s in audit["steps"] if s.get("name") == "audit runtime dependencies")
     assert runtime["if"] == "steps.tool.outputs.uv == 'true'"
     resolve = python_ci_audit_step("Resolve runtime dependencies", "runtime-audit")
@@ -1413,7 +1433,7 @@ def test_python_ci_audit_installs_the_pinned_pip_audit():
     assert re.search(r"^pip-audit==\S+$", pins, re.M)
     fetch = python_ci_audit_step("Fetch the pinned pip-audit requirements and script")
     assert "for file in requirements-audit.txt " in fetch and "$REF/scripts/$file" in fetch
-    text = (ROOT / ".github/workflows/python-ci.yml").read_text()
+    text = (ROOT / ".github/workflows/reusable-python-ci.yml").read_text()
     assert "REF: ${{ job.workflow_sha }}" in text
     # Dependabot's /scripts entry is what keeps the pin current.
     config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
@@ -1425,9 +1445,9 @@ def test_python_ci_audit_installs_the_pinned_pip_audit():
 
 def test_template_ci_gate_needs_the_python_ci_job():
     # A failed job inside a reusable workflow fails the calling job, so the
-    # audit fails `ci gate` through the job that calls python-ci.
+    # audit fails `ci gate` through the job that calls reusable-python-ci.
     jobs = yaml.safe_load((ROOT / "template/python/.github/workflows/ci.yml").read_text())["jobs"]
-    (caller,) = [i for i, j in jobs.items() if "/python-ci.yml@" in str(j.get("uses", ""))]
+    (caller,) = [i for i, j in jobs.items() if "/reusable-python-ci.yml@" in str(j.get("uses", ""))]
     assert "audit" not in (jobs[caller].get("with") or {})
     gate = next(j for j in jobs.values() if j.get("name") == "ci gate")
     assert caller in gate["needs"]
@@ -1436,7 +1456,7 @@ def test_template_ci_gate_needs_the_python_ci_job():
 def test_uv_tools_run_in_the_synced_environment():
     # `uv run` without --no-sync would sync again with uv's defaults, which
     # leaves out the extras `uv-sync-args` installed.
-    text = (ROOT / ".github/workflows/python-ci.yml").read_text()
+    text = (ROOT / ".github/workflows/reusable-python-ci.yml").read_text()
     assert text.count('echo "RUN=uv run --no-sync"') == 3
     workflow = yaml.safe_load(text)
     assert workflow[True]["workflow_call"]["inputs"]["uv-sync-args"]["default"] == "--all-extras"

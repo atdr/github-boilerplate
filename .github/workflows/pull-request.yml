@@ -1,3 +1,5 @@
+# Generated from template/core/.github/workflows/pull-request.yml by scripts/apply.sh --self.
+# Edit that file, or scripts/self.patch for what only this repo needs.
 name: pull-request
 
 on:
@@ -10,22 +12,28 @@ permissions:
   contents: read
   pull-requests: read
 
+# A PR-only workflow, so cancelling a superseded run never loses a result on
+# main.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # The same reusable workflow every caller pins, run from this commit.
-  conventional:
+  commit-messages:
+    # `edited` also fires for closed and merged PRs, where the commit range no
+    # longer resolves after a squash merge.
     if: github.event.pull_request.state == 'open'
-    uses: ./.github/workflows/conventional.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
+    uses: ./.github/workflows/reusable-commit-messages.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
+  # The one check branch protection requires from this workflow. Requiring the
+  # jobs above by name would tie the ruleset to job names inside another
+  # repository's workflow.
   gate:
     name: pull-request gate
     # Not always(): a run superseded by a newer one is cancelled, and its gate
     # would report a failure on the same commit the newer run is checking.
     if: ${{ !cancelled() }}
-    needs: [conventional]
+    needs: [commit-messages]
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:

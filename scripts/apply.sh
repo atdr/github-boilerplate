@@ -3,10 +3,14 @@
 # overlay for its ecosystem, which wins where both have a file.
 #
 # Usage: scripts/apply.sh <node|python|tex|core> <target-dir> [--force|--diff]
+#        scripts/apply.sh --self
 #
 # Existing files in the target are left alone and listed, unless --force.
 # --diff changes nothing: it shows how the target's copies differ from the
 # template, and which template files it lacks, and exits 1 if any do.
+# --self writes this repo's own copies of template/core's workflows. They call
+# the reusable workflows by path rather than by release, so a change is run here
+# before any caller can pin it, and get the additions in scripts/self.patch.
 # Placeholders (__OWNER__, __REPO__) are filled from the target's origin
 # remote, and reusable workflow pins are set to this boilerplate's current
 # release. Written for bash 3.2 (macOS's stock /bin/bash).
@@ -15,8 +19,43 @@ set -euo pipefail
 
 usage() {
 	echo "usage: $0 <node|python|tex|core> <target-dir> [--force|--diff]" >&2
+	echo "       $0 --self" >&2
 	exit 2
 }
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+
+# Rendered in a temporary directory and moved into place at the end, so a patch
+# that no longer applies leaves the current copies alone.
+apply_self() {
+	local rendered file name
+	rendered=$(mktemp -d)
+	# shellcheck disable=SC2064 # $rendered is local, so expand it now
+	trap "rm -rf '$rendered'" EXIT
+	for file in "$here"/template/core/.github/workflows/*.yml; do
+		name=$(basename "$file")
+		{
+			echo "# Generated from template/core/.github/workflows/$name by scripts/apply.sh --self."
+			echo "# Edit that file, or scripts/self.patch for what only this repo needs."
+			# The template's own header, down to `name:`, is about copies elsewhere.
+			sed -E -e '1,/^name:/{/^#/d;}' \
+				-e 's%uses: atdr/github-boilerplate/(\.github/workflows/[^@]+)@.*%uses: ./\1 # zizmor: ignore[self-repository] actionlint rejects the $/ form%' \
+				"$file"
+		} >"$rendered/$name"
+	done
+	# No fuzz: a hunk whose surroundings changed is one to look at again.
+	patch -s -p1 -F0 -d "$rendered" <"$here/scripts/self.patch"
+	for file in "$here"/template/core/.github/workflows/*.yml; do
+		name=$(basename "$file")
+		cp "$rendered/$name" "$here/.github/workflows/$name"
+		echo "wrote .github/workflows/$name"
+	done
+}
+if [ "${1:-}" = --self ]; then
+	[ $# -eq 1 ] || usage
+	apply_self
+	exit
+fi
 
 # At most one option: --force --diff together would silently drop --diff and
 # overwrite the files a comparison was meant to leave alone.
@@ -26,7 +65,6 @@ target=$2
 mode=${3:-}
 [ -z "$mode" ] || [ "$mode" = --force ] || [ "$mode" = --diff ] || usage
 
-here=$(cd "$(dirname "$0")/.." && pwd)
 case "$overlay" in
 core) sources=("$here/template/core") ;;
 node | python | tex) sources=("$here/template/core" "$here/template/$overlay") ;;

@@ -85,12 +85,31 @@ Or call a reusable workflow directly:
 ```yaml
 jobs:
   node:
-    uses: atdr/github-boilerplate/.github/workflows/node-ci.yml@v2.1.0 # x-release-please-version
+    uses: atdr/github-boilerplate/.github/workflows/reusable-node-ci.yml@v2.1.0 # x-release-please-version
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 ```
 
 Dependabot's `github-actions` entry proposes each new tag as a PR.
+
+### Which workflow calls which
+
+A reusable workflow's file name starts with `reusable-`. These are the workflows
+the template puts in a repo, and what each one calls from here. Dependabot moves
+the version of a call. Any other change to these files is copied across by hand,
+and `template-drift.sh` lists what is due.
+
+| File in your repo        | Overlay | Calls                                             |
+| ------------------------ | ------- | ------------------------------------------------- |
+| `checks.yml`             | core    | `reusable-markdown.yml`, `reusable-standards.yml` |
+| `pull-request.yml`       | core    | `reusable-commit-messages.yml`                    |
+| `auto-merge.yml`         | core    | `reusable-dependabot-auto-merge.yml`              |
+| `ci.yml`                 | node    | `reusable-node-ci.yml`                            |
+| `publish-release.yml`    | node    | none                                              |
+| `publish-prerelease.yml` | node    | none                                              |
+| `ci.yml`                 | python  | `reusable-python-ci.yml`                          |
+| `release-please.yml`     | python  | none                                              |
+| `compile.yml`            | tex     | none here: atdr/latex-build's `build.yml`         |
 
 If the conventions check reports files your repo does not own, such as workflows
 a platform generates, list them with a reason in

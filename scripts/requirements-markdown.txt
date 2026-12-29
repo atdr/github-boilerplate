@@ -1,4 +1,4 @@
-# Installed by .github/workflows/markdown.yml, in the caller's repo. Kept here
+# Installed by .github/workflows/reusable-markdown.yml, in the caller's repo. Kept here
 # rather than inline in the workflow so Dependabot bumps it by pull request.
 #
 # Pinned rather than floating: a formatter that changes its output in a patch
