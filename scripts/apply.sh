@@ -129,7 +129,7 @@ winners=$(
 
 if [ "$mode" = --diff ]; then
 	# Starting points the repo is meant to rewrite: listed, never compared.
-	skeletons=" README.md AGENTS.md LICENSE "
+	skeletons=" README.md AGENTS.md LICENSE .commitlintrc.yaml "
 	rendered=$(mktemp -d)
 	trap 'rm -rf "$rendered"' EXIT
 	differs=0

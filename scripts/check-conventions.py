@@ -1188,10 +1188,11 @@ def type_list(text: str) -> list[str] | None:
 def type_enum(config: dict) -> list[str] | None:
     """The types a parsed commitlint config allows, or None where it leaves the
     rule out, does not make it an error (level 2) or lists types to forbid. One
-    that extends the shared config has its types unless it sets its own."""
+    whose last `extends` is the shared config has its types unless it sets its
+    own; anything extended after that could bring back other types."""
     rules = as_dict(config.get("rules"))
     extends = config.get("extends")
-    if "type-enum" not in rules and COMMITLINT_SHARED in (as_list(extends) or [extends]):
+    if "type-enum" not in rules and (as_list(extends) or [extends])[-1] == COMMITLINT_SHARED:
         return COMMIT_TYPES
     rule = as_list(rules.get("type-enum"))
     if len(rule) < 3 or rule[0] != 2 or rule[1] != "always":
@@ -1244,9 +1245,9 @@ def check_commit_types(root: Path, f: Findings) -> None:
             f.add(
                 path,
                 "commit-types",
-                f"extend {COMMITLINT_SHARED} in .commitlintrc.yaml, or set a type-enum rule at "
-                "level 2, always; config-conventional's own list allows build, style and revert, "
-                "which the standard does not",
+                f"extend {COMMITLINT_SHARED} last in .commitlintrc.yaml, or set a type-enum rule "
+                "at level 2, always; config-conventional's own list allows build, style and "
+                "revert, which the standard does not",
             )
         elif sorted(types) != sorted(COMMIT_TYPES):
             f.add(

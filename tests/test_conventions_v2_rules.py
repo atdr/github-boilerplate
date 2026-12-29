@@ -189,6 +189,8 @@ def test_catches_a_commitlintrc_that_sets_no_type_list(tmp_path, rules):
         (checker.COMMITLINT_SHARED, None, True),
         ([checker.COMMITLINT_SHARED], {"type-enum": [2, "always", ["feat"]]}, False),
         (["@commitlint/config-conventional"], None, False),
+        (["@commitlint/config-conventional", checker.COMMITLINT_SHARED], None, True),
+        ([checker.COMMITLINT_SHARED, "@commitlint/config-conventional"], None, False),
     ],
 )
 def test_a_config_that_extends_the_shared_one_has_its_types(tmp_path, extends, rules, passes):

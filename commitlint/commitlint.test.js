@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +15,11 @@ const SCOPES = `extends: ['@atdr/github-boilerplate/commitlint']
 rules:
   atdr/scope-enum: [2, always, [sync, importers, importers/flighty]]
 `;
+const LISTED = {
+  extends: ['@atdr/github-boilerplate/commitlint'],
+  rules: { 'atdr/scope-enum': [2, 'always', ['sync']] },
+};
+const EMPTY = SCOPES.replace(/\[sync.*\]\]/, '[]]');
 const env = {
   ...process.env,
   GIT_CONFIG_GLOBAL: '/dev/null',
@@ -35,7 +40,10 @@ function checkout({ files = {}, commits = ['feat: one'] } = {}) {
   for (const message of commits) git('commit', '-q', '--allow-empty', '-m', message);
   git('switch', '-q', 'main');
   git('merge', '-q', '--no-ff', '-m', 'Merge', 'branch');
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
   return dir;
 }
 function ci(title, options, cwd = checkout(options)) {
@@ -81,7 +89,24 @@ test('a repo that lists no scopes may use any', () => {
   assert.ok(ci('feat(anything): x').passed);
   const bare = "extends: ['@atdr/github-boilerplate/commitlint']\n";
   assert.ok(ci('feat(anything): x', { files: { '.commitlintrc.yaml': bare } }).passed);
+  assert.ok(ci('feat(anything): x', { files: { '.commitlintrc.yaml': EMPTY } }).passed);
 });
+
+for (const [name, text] of [
+  ['package.json', JSON.stringify({ commitlint: LISTED })],
+  ['package.yaml', `commitlint: ${JSON.stringify(LISTED)}\n`],
+  ['.commitlintrc', SCOPES],
+  ['.commitlintrc.json', JSON.stringify(LISTED)],
+  ['.commitlintrc.yml', SCOPES],
+]) {
+  test(`scopes are read from ${name}`, () => {
+    // Neither an empty file nor a package.json that says nothing hides it.
+    const files = { 'package.json': '{}', '.commitlintrc': '', [name]: text };
+    const repo = checkout({ files });
+    assert.ok(ci('feat(sync): x', {}, repo).passed);
+    assert.equal(ci('feat(nope): x', {}, repo).passed, false);
+  });
+}
 
 test('a repo config cannot loosen the rules', () => {
   const loose = `${SCOPES}  type-enum: [0]\n  type-empty: [0]\n`;
@@ -94,10 +119,18 @@ test('scopes are read only from a config that extends the shared one', () => {
   assert.ok(ci('feat(anything): x', { files: { '.commitlintrc.yaml': other } }).passed);
 });
 
-test('a config that holds code is never run', () => {
-  const code = "throw new Error('ran');\n";
-  assert.ok(ci('feat(anything): x', { files: { 'commitlint.config.mjs': code } }).passed);
-});
+// Any of these running could end the check early, as a pass.
+for (const [what, files] of [
+  ['commitlint.config.mjs', { 'commitlint.config.mjs': 'process.exit(0);\n' }],
+  ['.config/config.cjs', { '.config/config.cjs': 'process.exit(0);\n' }],
+  ['what $import names', { '.commitlintrc.yaml': '$import: ./x.cjs\n', 'x.cjs': 'process.exit(0);\n' }],
+]) {
+  test(`code in the pull request is never run: ${what}`, () => {
+    const { passed, stdout } = ci('build: x', { files });
+    assert.equal(passed, false);
+    assert.match(stdout, /^Checked the title/m);
+  });
+}
 
 test('a malformed scope list stops the check', () => {
   const broken = SCOPES.replace(/\[2.*/, '[sync]');
@@ -121,6 +154,12 @@ test('a commit body is checked, except Dependabot’s', () => {
   assert.ok(ci('feat: x', { commits: [dependabot] }).passed);
 });
 
+test('a scope cannot write a workflow command of its own', () => {
+  const rule = { 'atdr/scope-enum': [2, 'always', ['sync\n::warning::injected']] };
+  const files = { '.commitlintrc.json': JSON.stringify({ ...LISTED, rules: rule }) };
+  assert.doesNotMatch(ci('feat: x', { files }).stdout, /^::warning::injected/m);
+});
+
 test('a title cannot write a workflow command of its own', () => {
   const { stdout } = ci('nope\n::warning::injected%0A');
   assert.doesNotMatch(stdout, /^::warning::injected/m);
@@ -137,6 +176,7 @@ for (const [name, files, message, passes, says] of [
   ['shared rules without a config', {}, 'build: x', false, /type-enum/],
   ['the repo’s scopes', listed.files, 'feat(importers/flighty): x', true],
   ['the repo’s scopes', listed.files, 'feat(flighty): x', false, /scope "flighty"/],
+  ['no scopes from an empty list', { '.commitlintrc.yaml': EMPTY }, 'feat(anything): x', true],
   ['another config', { '.commitlintrc.yaml': 'rules: {type-enum: [2, always, [x]]}\n' }, 'x: y', true],
 ]) {
   test(`the hook applies ${name}: ${message}`, () => {

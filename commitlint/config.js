@@ -12,7 +12,8 @@ const FREE_TYPES = ['ci', 'docs'];
 // value, so it would lose the common scopes. That one also splits a scope on
 // `/`, which is a path here: `importers/flighty` is one scope.
 function scopeEnum({ type, scope }, _when, own = []) {
-  if (!scope || FREE_TYPES.includes(type)) return [true];
+  // A repo that lists none has none checked.
+  if (!scope || own.length === 0 || FREE_TYPES.includes(type)) return [true];
   const allowed = [...COMMON_SCOPES, ...own];
   const unknown = scope.split(',').map((s) => s.trim()).filter((s) => !allowed.includes(s));
   return [

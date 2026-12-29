@@ -15,14 +15,20 @@ import { repoScopes } from './repo-config.js';
 const TITLE_RULES = ['type-enum', 'type-empty', 'subject-empty'];
 const RULE = 'atdr/scope-enum';
 
-// Titles and commits hold whatever their author wrote. Inside an annotation, a
-// newline would end it, and start another command.
+// Titles, commits and scopes hold whatever their author wrote. A newline in one
+// would let it start a workflow command of its own.
 const escape = (text) =>
   text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 const annotate = (level, text) => console.log(`::${level}::${escape(text)}`);
 
+// Loaded from this directory, not the pull request's checkout: commitlint reads
+// configs with cosmiconfig, which runs a `.config/config.js` it finds in the
+// current directory, whatever file it is asked for.
+const repo = process.cwd();
+process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const shared = await load({}, { file: fileURLToPath(new URL('./config.js', import.meta.url)) });
-const scopes = await repoScopes(process.cwd());
+process.chdir(repo);
+const scopes = repoScopes(repo);
 const withScopes = (rules, level) =>
   scopes ? { ...rules, [RULE]: [level, 'always', scopes] } : rules;
 const options = { plugins: shared.plugins, parserOpts: shared.parserPreset?.parserOpts };
@@ -62,6 +68,6 @@ for (const commit of commits) {
 
 console.log(
   `Checked the title and ${commits.length} commit(s)` +
-    (scopes ? `, with the scopes ${scopes.join(', ')}.` : '. The repo lists no scopes.'),
+    (scopes ? `, with the scopes ${escape(scopes.join(', '))}.` : '. The repo lists no scopes.'),
 );
 process.exitCode = failed ? 1 : 0;

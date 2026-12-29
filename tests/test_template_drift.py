@@ -201,6 +201,14 @@ def test_a_changed_skeleton_is_only_for_review(boilerplate):
     assert rows(result) == {"AGENTS.md": "review"}
 
 
+def test_a_new_skeleton_is_added_until_the_repo_has_its_own(boilerplate):
+    repo = copy_at(boilerplate, "v1.10.0")
+    write(boilerplate, {"template/core/.commitlintrc.yaml": "extends: [shared]\n"})
+    assert rows(drift(boilerplate, str(repo))) == {".commitlintrc.yaml": "add"}
+    write(repo, {".commitlintrc.yaml": "extends: [shared]\nrules: {}\n"})
+    assert rows(drift(boilerplate, str(repo))) == {".commitlintrc.yaml": "review"}
+
+
 def test_nothing_to_copy_at_the_current_release(boilerplate):
     result = drift(boilerplate, str(copy_at(boilerplate, "v1.10.0")))
     assert result.returncode == CLEAN

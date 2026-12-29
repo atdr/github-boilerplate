@@ -9,15 +9,13 @@ rules:
     - - configure
       - apply
       - template-drift
-      # The template, and an overlay alone
+      # The template, and an overlay alone with the CI workflow it calls
       - template
       - template/node
       - template/python
       - template/tex
-      # The reusable workflows, without their prefix, and what each one runs
+      # The other reusable workflows, without their prefix, and what each runs
       - commit-messages
       - standards
       - markdown
-      - node-ci
-      - python-ci
       - auto-merge

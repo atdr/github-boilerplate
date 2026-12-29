@@ -71,10 +71,12 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
   `commitlint/config.js` and `check-conventions.py`; `tests/` fails if they
   disagree. The scope is optional and has to be one in `.commitlintrc.yaml`: a
   script people run (`configure` covers `settings/` too), the template or one
-  overlay of it (`template/node`), or a reusable workflow by its file name
-  without `reusable-`. `commit-messages` includes `commitlint/` and the
-  pre-commit hook, `standards` includes `STANDARDS.md` and its check, and
-  `auto-merge` is Dependabot's and the Copilot pilot.
+  overlay of it, or a reusable workflow by its file name without `reusable-`.
+  `template/node` and `template/python` include `reusable-node-ci.yml` and
+  `reusable-python-ci.yml`, which only those overlays call. `commit-messages`
+  includes `commitlint/` and the pre-commit hook, `standards` includes
+  `STANDARDS.md` and its check, and `auto-merge` is Dependabot's and the Copilot
+  pilot.
 - **Versioning:** release-please, semver. A breaking change bumps the major
   version, a `feat` the minor, a `fix` the patch; STANDARDS.md (Versions, under
   the reusable workflows) says what counts as breaking. A change to a reusable
