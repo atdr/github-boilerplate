@@ -100,11 +100,14 @@ for (const [name, text] of [
   ['.commitlintrc.yml', SCOPES],
 ]) {
   test(`scopes are read from ${name}`, () => {
-    // Neither an empty file nor a package.json that says nothing hides it.
-    const files = { 'package.json': '{}', '.commitlintrc': '', [name]: text };
-    const repo = checkout({ files });
-    assert.ok(ci('feat(sync): x', {}, repo).passed);
-    assert.equal(ci('feat(nope): x', {}, repo).passed, false);
+    // Nothing before it hides it: a file that is empty or all comments, or a
+    // package.json that says nothing.
+    for (const blank of ['', '# Nothing here.\n']) {
+      const files = { 'package.json': '{}', '.commitlintrc': blank, [name]: text };
+      const repo = checkout({ files });
+      assert.ok(ci('feat(sync): x', {}, repo).passed);
+      assert.equal(ci('feat(nope): x', {}, repo).passed, false);
+    }
   });
 }
 

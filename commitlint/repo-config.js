@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import yaml from 'js-yaml';
+import { load } from 'js-yaml';
 
 const SHARED = '@atdr/github-boilerplate/commitlint';
 const RULE = 'atdr/scope-enum';
@@ -18,14 +18,14 @@ const PLACES = [
   '.commitlintrc.yml',
 ];
 
-/** The first config found, as { name, config }. An empty file is passed over. */
+/** The first config found, as { name, config }. A file with nothing but comments is passed over. */
 function search(repo) {
   for (const name of PLACES) {
     const path = join(repo, name);
     if (!existsSync(path)) continue;
     const text = readFileSync(path, 'utf8');
-    if (!text.trim()) continue;
-    const data = name.endsWith('.json') ? JSON.parse(text) : yaml.load(text);
+    if (!/^\s*[^\s#]/m.test(text)) continue;
+    const data = name.endsWith('.json') ? JSON.parse(text) : load(text);
     const config = PACKAGES.includes(name) ? data?.commitlint : data;
     if (config) return { name, config };
   }
