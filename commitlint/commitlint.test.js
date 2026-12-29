@@ -111,6 +111,11 @@ for (const [name, text] of [
   });
 }
 
+test('a broken JSON config fails, and does not hand over to the next one', () => {
+  const files = { '.commitlintrc.json': '# Not JSON.\n', '.commitlintrc.yaml': SCOPES };
+  assert.equal(ci('feat(sync): x', { files }).passed, false);
+});
+
 test('a repo config cannot loosen the rules', () => {
   const loose = `${SCOPES}  type-enum: [0]\n  type-empty: [0]\n`;
   const { passed } = ci('build: x', { files: { '.commitlintrc.yaml': loose } });
