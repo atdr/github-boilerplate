@@ -20,6 +20,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 OVERLAYS = ["core", "node", "python", "tex"]
 PIN = re.compile(r"uses: atdr/github-boilerplate/\S+@\S+")
+HOOK_REPO = "repo: https://github.com/atdr/github-boilerplate"
 
 spec = importlib.util.spec_from_file_location(
     "check_conventions", ROOT / "scripts" / "check-conventions.py"
@@ -460,15 +461,17 @@ def test_catches_a_missing_dependabot_config(repo):
 
 
 def test_catches_a_drifted_commit_type_list(repo):
-    path = repo / "commitlint.config.js"
-    path.write_text(path.read_text().replace("'perf', ", ""))
+    path = repo / ".commitlintrc.yaml"
+    path.write_text(path.read_text() + "rules: {type-enum: [2, always, [feat, fix]]}\n")
     assert "commit-types" in rules(repo)
 
 
 def test_catches_a_drifted_pre_commit_type_list(tmp_path):
     root = apply("python", tmp_path)
+    # The hook repos used up to 2.x, and may still have.
     path = root / ".pre-commit-config.yaml"
-    path.write_text(path.read_text().replace(" perf,", ""))
+    old = "repos: [{hooks: [{id: conventional-pre-commit, args: [--strict, feat, fix]}]}]\n"
+    path.write_text(old)
     assert "commit-types" in rules(root)
 
 
@@ -691,15 +694,22 @@ def test_the_documented_exemptions_are_valid(repo):
     assert checker.run(repo) == []
 
 
-def test_conventional_types_match_the_checker():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/reusable-commit-messages.yml").read_text())
-    default = workflow[True]["workflow_call"]["inputs"]["types"]["default"]
-    assert default.split() == checker.COMMIT_TYPES
+def test_commitlint_types_match_the_checker():
+    config = (ROOT / "commitlint/config.js").read_text()
+    assert checker.type_list(config) == checker.COMMIT_TYPES
 
 
 def test_every_template_pin_is_rewritten_on_release():
     config = json.loads((ROOT / "release-please-config.json").read_text())
     entries = config["packages"]["."]["extra-files"]
+    # package.json has a version of its own, which npm needs to install it.
+    versions = {(e["path"], e["jsonpath"]) for e in entries if e.get("type") == "json"}
+    assert versions == {
+        ("package.json", "$.version"),
+        ("package-lock.json", "$.version"),
+        ("package-lock.json", "$.packages[''].version"),
+    }
+    entries = [e for e in entries if not isinstance(e, dict) or e.get("type") != "json"]
     # A bare path to a .yml file gets release-please's YAML updater, which
     # looks for a `version` key and ignores the x-release-please-version
     # markers. Only the generic updater reads them.
@@ -707,9 +717,12 @@ def test_every_template_pin_is_rewritten_on_release():
     extra_files = {e["path"] for e in entries}
     pinned = set()
     # README's example pin too, so it never shows a stale version.
-    for path in [*(ROOT / "template").rglob("*.yml"), ROOT / "README.md"]:
+    template = [p for p in (ROOT / "template").rglob("*") if p.suffix in (".yml", ".yaml")]
+    for path in [*template, ROOT / "README.md"]:
+        previous = ""
         for line in path.read_text().splitlines():
-            if PIN.search(line):
+            hook, previous = HOOK_REPO in previous, line
+            if hook or PIN.search(line):
                 assert line.endswith("# x-release-please-version"), (path, line)
                 pinned.add(str(path.relative_to(ROOT)))
     assert pinned == extra_files
@@ -829,7 +842,9 @@ def test_apply_pins_and_strips_markers_after_a_release(tmp_path):
     # After the first release, release-please has rewritten the template pins
     # from v0.0.0 to the released version. apply.sh must still strip the marker.
     copy = tmp_path / "boilerplate"
-    shutil.copytree(ROOT, copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    shutil.copytree(
+        ROOT, copy, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules")
+    )
     (copy / ".release-please-manifest.json").write_text('{".": "0.3.1"}\n')
     for path in (copy / "template").rglob("*.yml"):
         path.write_text(path.read_text().replace("@v0.0.0 #", "@v0.3.1 #"))

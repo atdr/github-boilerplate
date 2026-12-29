@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 # A PR-only workflow, so cancelling a superseded run never loses a result on
 # main.

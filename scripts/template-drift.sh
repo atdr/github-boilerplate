@@ -197,7 +197,8 @@ render() {
 # so a pin is never a difference worth reporting.
 unpin() {
 	find "$1" -type f -exec sed -i.unpin -E \
-		"s%(atdr/github-boilerplate/\.github/workflows/[^@[:space:]]+)@[^[:space:]\"']+([[:space:]]+#[[:space:]]*v[0-9][0-9.]*)?%\1@$label%" {} +
+		-e "s%(atdr/github-boilerplate/\.github/workflows/[^@[:space:]]+)@[^[:space:]\"']+([[:space:]]+#[[:space:]]*v[0-9][0-9.]*)?%\1@$label%" \
+		-e "/^[[:space:]]*-?[[:space:]]*repo:[[:space:]]*[\"']?https:\/\/github\.com\/atdr\/github-boilerplate([.]git)?[\"']?[[:space:]]*\$/{n;s%(rev:[[:space:]]*).*%\1$label%;}" {} +
 	find "$1" -name '*.unpin' -exec rm -f {} +
 }
 
@@ -255,7 +256,7 @@ fi
 
 # The files apply.sh --diff leaves alone too, since a repo is meant to rewrite
 # them. tests/test_template_drift.py checks the two lists agree.
-skeletons=" README.md AGENTS.md LICENSE "
+skeletons=" README.md AGENTS.md LICENSE .commitlintrc.yaml "
 
 compared=0
 drift=()
@@ -281,7 +282,7 @@ while IFS= read -r rel; do
 	fi
 
 	if exists "$old" && exists "$new" && same "$old" "$new"; then continue; fi
-	if [ -n "$skeleton" ]; then
+	if [ -n "$skeleton" ] && exists "$repo"; then
 		changed+=("$(row review "$rel")  (a starting point the repo rewrites)")
 	elif ! exists "$new"; then
 		exists "$repo" || continue

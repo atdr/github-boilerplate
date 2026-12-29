@@ -22,8 +22,9 @@ The main modules, what each owns, and how data flows between them.
   branch and merges by squash PR. Never commit directly to `main`.
 - **Commits and PR titles:** Conventional Commits, `<type>(<scope>): <summary>`,
   with types `feat fix perf refactor test docs chore ci`. The scope is optional
-  and names the part touched: list this repo's own here, ten at most. The PR
-  title becomes the commit on `main`, which release-please reads.
+  and names the part touched. This repo's scopes are in `.commitlintrc.yaml`,
+  and one it does not list fails the check. The PR title becomes the commit on
+  `main`, which release-please reads.
 - **Releases:** automated by release-please. Never bump the version or edit
   CHANGELOG.md by hand.
 - **Workflows:** each file's `name:` is its filename stem, and every job sets

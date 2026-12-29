@@ -201,6 +201,14 @@ def test_a_changed_skeleton_is_only_for_review(boilerplate):
     assert rows(result) == {"AGENTS.md": "review"}
 
 
+def test_a_new_skeleton_is_added_until_the_repo_has_its_own(boilerplate):
+    repo = copy_at(boilerplate, "v1.10.0")
+    write(boilerplate, {"template/core/.commitlintrc.yaml": "extends: [shared]\n"})
+    assert rows(drift(boilerplate, str(repo))) == {".commitlintrc.yaml": "add"}
+    write(repo, {".commitlintrc.yaml": "extends: [shared]\nrules: {}\n"})
+    assert rows(drift(boilerplate, str(repo))) == {".commitlintrc.yaml": "review"}
+
+
 def test_nothing_to_copy_at_the_current_release(boilerplate):
     result = drift(boilerplate, str(copy_at(boilerplate, "v1.10.0")))
     assert result.returncode == CLEAN
@@ -215,6 +223,20 @@ def test_a_commit_pin_is_its_release_and_not_drift(boilerplate, comment):
     assert result.returncode == CLEAN, result.stdout + result.stderr
     assert "compared at v1.0.0" in result.stdout
     assert "note:" not in result.stdout
+
+
+def test_a_moved_hook_rev_is_not_drift(boilerplate):
+    hooks = "repos:\n  - repo: https://github.com/atdr/github-boilerplate\n    rev: {}\n"
+    marked = hooks.format("v1.10.0 # x-release-please-version")
+    release(boilerplate, "1.11.0", {"template/core/.pre-commit-config.yaml": marked})
+    repo = copy_at(boilerplate, "v1.11.0")
+    copied = repo / ".pre-commit-config.yaml"
+    assert copied.read_text() == hooks.format("v1.11.0")
+    copied.write_text(hooks.format("v1.12.0"))
+    result = drift(boilerplate, str(repo))
+    assert result.returncode == CLEAN, result.stdout
+    copied.write_text(hooks.format("v1.11.0") + "# edited\n")
+    assert drift(boilerplate, str(repo)).returncode == DRIFT
 
 
 def test_a_commit_pin_wins_over_a_wrong_comment(boilerplate):

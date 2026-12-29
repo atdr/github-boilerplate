@@ -357,15 +357,23 @@ type further down is passed over, and actionlint or the tool itself reports it.
 
 ### One commit type list [commit-types]
 
-`feat fix perf refactor test docs chore ci`, everywhere: commitlint, the
-pre-commit hook, the PR title check. `reusable-commit-messages.yml` holds the
-list; `check-conventions.py` holds the same list and fails any config that
-disagrees. It reads every file commitlint finds by itself:
-`commitlint.config.*`, `.commitlintrc` and `.commitlintrc.*`, and a `commitlint`
-key in `package.json` or `package.yaml`. The rule has to be an error: one set to
-warn (level 1) lets a wrong type through, so it reads as not set. A type list
-that a config only inherits through `extends`, or builds in code, reads as not
-set.
+`feat fix perf refactor test docs chore ci`, everywhere: the PR title check, the
+check of each commit and the local hooks. They all run the shared commitlint
+config, `commitlint/config.js`, which a repo's own config extends:
+
+```yaml
+extends:
+  - '@atdr/github-boilerplate/commitlint'
+```
+
+`check-conventions.py` holds the same list and fails any config that neither
+extends the shared one nor sets the same types. It reads every file commitlint
+finds by itself: `commitlint.config.*`, `.commitlintrc` and `.commitlintrc.*`,
+and a `commitlint` key in `package.json` or `package.yaml`. The shared config
+counts only in one that holds data, such as `.commitlintrc.yaml`, since CI does
+not run a config that holds code. The rule has to be an error: one set to warn
+(level 1) lets a wrong type through, so it reads as not set. So does a list
+built in code, or inherited from any other config.
 
 **Why:** philipsair and buzz-me-in both left out `perf`, which release-please
 shows in the changelog. `config-conventional`'s own default allows `build`,
@@ -375,27 +383,62 @@ shows in the changelog. `config-conventional`'s own default allows `build`,
 
 A scope is optional. It names the part of the project touched, such as a module,
 a command or a tool, and is left out when a change spans several parts. It does
-not repeat the type (`ci(ci)`, `docs(readme)`).
+not repeat the type (`ci(ci)`).
 
-Each repo lists its own scopes in `AGENTS.md`, ideally ten or fewer, and adds a
-new one in the PR that first uses it. Three mean the same everywhere and need no
-listing: `deps` for a dependency users install, `deps-dev` for tooling, and
-`main`, which release-please puts on release PRs.
+- **`/` is a path:** `importers/flighty` is the Flighty part of `importers`. Use
+  the child when only it is affected, and the parent for work its children
+  share.
+- **A part gets children only once it has several interchangeable versions**,
+  such as importers. Otherwise no scope sits inside another, and the summary
+  names anything smaller.
 
-Nothing checks scopes: releases depend on the type alone, and Dependabot writes
-its own.
+Each repo lists its own in `.commitlintrc.yaml`, and adds a new one in the PR
+that first uses it. Around ten is plenty, not counting children:
+
+```yaml
+extends:
+  - '@atdr/github-boilerplate/commitlint'
+rules:
+  atdr/scope-enum: [2, always, [sync, importers, importers/flighty]]
+```
+
+| Scope                                      | PR title  | Commit on the branch | Local hook |
+| ------------------------------------------ | --------- | -------------------- | ---------- |
+| none, `main`, `deps` or `deps-dev`         | passes    | passes               | passes     |
+| listed, or several listed ones with commas | passes    | passes               | passes     |
+| any, on a `ci` or `docs` commit            | passes    | passes               | passes     |
+| any other                                  | **fails** | warns                | **fails**  |
+
+`deps` is for a dependency users install and `deps-dev` for tooling; `main` is
+what release-please puts on release PRs. A title fails because it becomes the
+commit on `main`, and fixing it is one edit. A pushed commit only warns, since
+fixing it means rewriting the branch, and the squash drops it anyway. A repo
+that lists no scopes has none checked.
+
+The rule is ours, not commitlint's `scope-enum`: a repo that sets a rule
+replaces the shared value, so it would have to repeat the common scopes.
 
 **Why:** left open, scopes multiply. One repo's last 100 commits used 19 besides
 those three, and 11 of them appeared once, which tells a reader little.
 
 ### Linted twice
 
-- **PR title** (`amannn/action-semantic-pull-request`): on a squash merge the
-  title becomes the commit on `main`, which release-please reads. An
-  unconventional title silently drops the change from the changelog.
-- **Every commit** (`wagoid/commitlint-github-action`, config generated from the
-  type list, so non-Node repos need no commitlint config). Locally: husky in
-  Node repos, pre-commit's `commit-msg` stage elsewhere.
+- **PR title:** on a squash merge the title becomes the commit on `main`, which
+  release-please reads. An unconventional title silently drops the change from
+  the changelog. Only the type, the scope and an empty summary are checked,
+  since the style rules reject titles Dependabot writes.
+- **Every commit**, body included, with all of the shared rules.
+- **In CI**, `reusable-commit-messages.yml` runs both with the commitlint this
+  repo pins, taking it and the shared config from the caller's pinned commit. It
+  reads a repo's own config for its scopes alone, so that cannot loosen the
+  rest, and never one that holds code, which would be the pull request's.
+- **Locally**, the same config runs on each commit: husky in Node repos, which
+  install this repo as a dev dependency (`@atdr/github-boilerplate`), and
+  pre-commit's `commit-msg` stage elsewhere, with this repo as the hook repo.
+  Dependabot bumps these apart from the workflow pins, so the two can differ for
+  a few days.
+- Node repos set `allow-git=root` in `.npmrc`, since npm 12 installs nothing
+  from git by default. It allows only what the repo's own `package.json` lists.
 - Dependabot's commits are exempt: their bodies embed URLs too long to wrap.
 - The title check uses `pull_request`, not `pull_request_target`. Events caused
   by `GITHUB_TOKEN` start no `pull_request_target` run, so the check never
@@ -516,11 +559,12 @@ read `vars` but not `secrets`.
 
 - **mdformat's hook pins get their own entry** in Python and TeX repos. A
   boilerplate bump moves the mdformat CI installs but not the copy in
-  `.pre-commit-config.yaml`, so a `pre-commit` entry limited to `*mdformat*`
-  moves that one. The two can differ until the next boilerplate release reaches
-  the repo, which shows up only if both versions format a file differently. A
-  check that failed on any difference would block every boilerplate PR carrying
-  an mdformat bump until someone edited the hook by hand.
+  `.pre-commit-config.yaml`, so a `pre-commit` entry limited to `*mdformat*`,
+  and to this repo's own commit hook, moves that one. The two can differ until
+  the next boilerplate release reaches the repo, which shows up only if both
+  versions format a file differently. A check that failed on any difference
+  would block every boilerplate PR carrying an mdformat bump until someone
+  edited the hook by hand.
 
 - **Patch and minor bumps auto-merge.** `auto-merge.yml` switches on GitHub's
   auto-merge for them, so each lands once every required check passes; majors

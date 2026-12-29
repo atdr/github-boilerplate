@@ -5,6 +5,7 @@ exclude = [
   "CHANGELOG.md",
   "CLAUDE.md",
   ".venv/**",
+  "node_modules/**",
   ".pytest_cache/**",
   # Placeholders like __REPO__ read as bold to mdformat. The template's
   # Markdown is checked after apply.sh fills them in (tests/).

@@ -1,0 +1,10 @@
+# The commit rules every repo shares, and this repo's own scopes. CI reads them
+# for pull request titles and commits, and the local hook for each commit.
+extends:
+  - '@atdr/github-boilerplate/commitlint'
+# List the scopes here to have them checked. `main`, `deps` and `deps-dev` are
+# always allowed, and `/` makes a path, such as importers/csv. See Commit scopes
+# in atdr/github-boilerplate's STANDARDS.md.
+#
+# rules:
+#   atdr/scope-enum: [2, always, [api, cli]]

@@ -66,7 +66,7 @@ def test_template_mdformat_pins_match_the_ci_pins():
         )
 
 
-def test_each_template_with_an_mdformat_hook_has_dependabot_bump_it_alone():
+def test_dependabot_bumps_only_the_hooks_that_match_nothing_else():
     # Unfiltered, the entry would also bump hooks that must match a version set
     # elsewhere in the repo (ruff, tex-fmt).
     configs = [c for c in (ROOT / "template").rglob(".pre-commit-config.yaml") if hook_pins(c)]
@@ -75,5 +75,8 @@ def test_each_template_with_an_mdformat_hook_has_dependabot_bump_it_alone():
         dependabot = yaml.safe_load((config.parent / ".github/dependabot.yml").read_text())
         (entry,) = [u for u in dependabot["updates"] if u["package-ecosystem"] == "pre-commit"]
         assert entry["directory"] == "/"
-        assert entry["allow"] == [{"dependency-name": "*mdformat*"}]
+        assert [a["dependency-name"] for a in entry["allow"]] == [
+            "*mdformat*",
+            "*atdr/github-boilerplate*",
+        ]
         assert [g["patterns"] for g in entry["groups"].values()] == [["*mdformat*"]]
