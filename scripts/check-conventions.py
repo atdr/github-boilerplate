@@ -659,12 +659,19 @@ def install_or_build(script: str) -> str | None:
     return None
 
 
-def mints_credentials(permissions) -> bool:
-    # A job without its own block inherits the workflow's; write-all grants
-    # id-token too.
+# What a job can publish with: a registry credential (id-token), or GitHub's own
+# token, which can push a commit or replace a release's files (contents), push a
+# package, deploy, or sign an artifact as built here (attestations).
+PUBLISHING = ("id-token", "contents", "packages", "deployments", "pages", "attestations")
+
+
+def publishing_permissions(permissions) -> list[str]:
+    """The permissions a job could publish with, as its file writes them. A job
+    without its own block inherits the workflow's."""
     if permissions == "write-all":
-        return True
-    return isinstance(permissions, dict) and permissions.get("id-token") == "write"
+        return [permissions]
+    granted = as_dict(permissions)
+    return [f"{name}: write" for name in PUBLISHING if granted.get(name) == "write"]
 
 
 # The one expression configure.sh reads in a gate's name (STANDARDS.md, Gates).
@@ -985,11 +992,12 @@ def check_workflows(root: Path, f: Findings) -> None:
                         "'pull_request' && github.ref || github.run_id }}",
                     )
 
-        # A job that can mint a registry credential runs no dependency's
-        # install scripts and no build backend: a build job packs, and the
-        # publish job only publishes what it downloaded.
+        # A job that can publish runs no dependency's install scripts and no
+        # build backend: a build job packs, and the publish job only publishes
+        # what it downloaded.
         for job_id, job in jobs.items():
-            if not mints_credentials(job.get("permissions", workflow.get("permissions"))):
+            held = publishing_permissions(job.get("permissions", workflow.get("permissions")))
+            if not held:
                 continue
             for step in dicts_in(job.get("steps")):
                 command = install_or_build(str(step.get("run", "")))
@@ -997,9 +1005,9 @@ def check_workflows(root: Path, f: Findings) -> None:
                     f.add(
                         path,
                         "publish-build",
-                        f"job {job_id!r} holds id-token: write and runs "
-                        f"{command!r}; build in a job without "
-                        "it, upload the result, and only publish here",
+                        f"job {job_id!r} holds {', '.join(held)} and runs {command!r}; install "
+                        "and build in a job that can only read, upload the result, and only "
+                        "publish here",
                     )
 
         check_gate(path, {str(job_id): job for job_id, job in jobs.items()}, f)
