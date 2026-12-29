@@ -1,7 +1,8 @@
 'use strict';
 
-// The type list must match atdr/github-boilerplate's conventional.yml, which
-// checks PR titles and commits in CI; the conventions check enforces that.
+// The type list must match reusable-commit-messages.yml in
+// atdr/github-boilerplate, which checks PR titles and commits in CI; the
+// conventions check enforces that.
 module.exports = {
   extends: ['@commitlint/config-conventional'],
   rules: {

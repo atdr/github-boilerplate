@@ -7,7 +7,7 @@ other ecosystems.
 
 Each section gives the rule, the reason, and the exceptions. Where
 `scripts/check-conventions.py` enforces a rule, its rule id is in brackets; the
-check runs in every repo through `conventions.yml`.
+check runs in every repo through `reusable-standards.yml`.
 
 ## Layout
 
@@ -35,9 +35,10 @@ once.
 
 ### Reusable workflows, pinned to exact tags
 
-CI logic lives in this repo's reusable workflows (`node-ci.yml`,
-`python-ci.yml`, `markdown.yml`, `conventions.yml`, `conventional.yml`). A
-repo's own workflow files are thin callers.
+CI logic lives in this repo's reusable workflows (`reusable-node-ci.yml`,
+`reusable-python-ci.yml`, `reusable-markdown.yml`, `reusable-standards.yml`,
+`reusable-commit-messages.yml`, `reusable-dependabot-auto-merge.yml`). A repo's
+own workflow files are thin callers.
 
 **Why:** a fix lands in one place, and reaches every repo as a Dependabot PR.
 Copied workflows drift: buzz-me-in and philipsair started from the same CI and
@@ -50,8 +51,8 @@ every repo at once, and the template pins and the conventions fetch
 (`job.workflow_sha`) are built around exact tags anyway.
 
 **Versions** follow semver. A release is major when it can turn a caller that
-passed before red, or needs the caller to change: a reusable workflow input,
-secret or job name removed or renamed, a gate renamed, or a new rule in
+passed before red, or needs the caller to change: a reusable workflow, or its
+input, secret or job name, removed or renamed, a gate renamed, or a new rule in
 `check-conventions.py` that a compliant repo can fail (0.4.0's Codecov rule
 would be one). A new check that passes for every repo already following these
 standards, or a new optional input, is minor. Each breaking change says what
@@ -72,6 +73,10 @@ the version (`node ${{ matrix.node-version }}`).
 filename. With the name equal to the stem, every check maps back to its file
 without guessing. A matrix job with a static name produces several checks with
 the same label.
+
+In this repo, a workflow that others call has a name starting with `reusable-`.
+GitHub reads workflows only from the top level of `.github/workflows`, so the
+file name is the only thing that can tell them from the ones run here.
 
 ### Timeouts [job-timeout]
 
@@ -156,9 +161,9 @@ and in an expression's quoted strings.
   `branches-ignore` covers it, or there is only a `tags` or `tags-ignore`
   filter. Any other event counts as reaching it, and so does a filter the check
   cannot read. The check does not judge a publish started by a tag push, so the
-  rule above for releases is yours to keep there. `conventions.yml` passes the
-  default branch's name in `DEFAULT_BRANCH`; run by hand, the check assumes
-  `main`.
+  rule above for releases is yours to keep there. `reusable-standards.yml`
+  passes the default branch's name in `DEFAULT_BRANCH`; run by hand, the check
+  assumes `main`.
 
 ### Gates [gate-needs]
 
@@ -249,9 +254,10 @@ enforces which.
 
 - **Versions:** Node follows every line currently in LTS, read from the Node
   release schedule at run time. Python takes an explicit list matching
-  `requires-python`. The default list in `python-ci.yml`, and the template's,
-  are every CPython line that is released and not at end of life. They are kept
-  by hand, and this repo's `python-versions.yml` compares the default with
+  `requires-python`. The default list in `reusable-python-ci.yml`, and the
+  template's, are every CPython line that is released and not at end of life.
+  They are kept by hand, and this repo's `python-versions.yml` compares the
+  default with
   [the official release data](https://peps.python.org/api/release-cycle.json)
   once a month, so a stale list fails a scheduled run, which GitHub reports by
   email, rather than an unrelated PR. GitHub disables a schedule in a public
@@ -264,9 +270,9 @@ enforces which.
 - **Lockfiles:** an application, which runs its own code (a scheduled scrape, a
   deploy), pins its dependencies with a lockfile, so a new upstream release only
   reaches it through a tested Dependabot PR and a release. A library does not:
-  its users resolve their own versions. In Python, a `uv.lock` makes `python-ci`
-  install with `uv sync --locked`, and Dependabot then uses the `uv` ecosystem
-  [dependabot-uv].
+  its users resolve their own versions. In Python, a `uv.lock` makes
+  `reusable-python-ci` install with `uv sync --locked`, and Dependabot then uses
+  the `uv` ecosystem [dependabot-uv].
 - **Coverage reports, it does not gate** [codecov]. A separate job re-runs the
   suite under coverage on one version. The coverage run itself must pass; the
   Codecov upload is `continue-on-error`. Both statuses in `codecov.yml` report
@@ -276,15 +282,15 @@ enforces which.
   that. What keeps them from blocking a merge is the ruleset, which requires the
   gates and nothing else.
 - **Test results go to Codecov too** [codecov]. Where coverage is on, the test
-  jobs in `node-ci` and `python-ci` also send JUnit XML to Codecov Test
-  Analytics, from every version in the matrix, since those are the runs that
-  block a merge. Codecov calls a test flaky by comparing a failure with that
-  test's history on `main`, so the history has to be there before the first
-  flaky failure. The upload runs when tests fail and is `continue-on-error`, so
-  it never changes a job's result. `test-results: false` turns it off. No script
-  in a Node repo needs changing: the workflow sets the reporter through
-  `NODE_OPTIONS`, and only `node --test` reads it. Bundle Analysis is not used,
-  because nothing here ships a bundle.
+  jobs in `reusable-node-ci` and `reusable-python-ci` also send JUnit XML to
+  Codecov Test Analytics, from every version in the matrix, since those are the
+  runs that block a merge. Codecov calls a test flaky by comparing a failure
+  with that test's history on `main`, so the history has to be there before the
+  first flaky failure. The upload runs when tests fail and is
+  `continue-on-error`, so it never changes a job's result. `test-results: false`
+  turns it off. No script in a Node repo needs changing: the workflow sets the
+  reporter through `NODE_OPTIONS`, and only `node --test` reads it. Bundle
+  Analysis is not used, because nothing here ships a bundle.
 - **Coverage scope lives in project config** (`pyproject.toml`, the `coverage`
   npm script), not on the CI command line, so running it locally measures what
   CI measures.
@@ -297,9 +303,9 @@ enforces which.
 ## Config guard tests
 
 A rule written only in prose drifts. Every rule above that a machine can check
-is checked: generic ones by `conventions.yml`, repo-specific ones by the repo's
-own test suite (philipsair's test that fails when a runtime dependency appears
-while Dependabot's prefix still says `chore`, for example).
+is checked: generic ones by `reusable-standards.yml`, repo-specific ones by the
+repo's own test suite (philipsair's test that fails when a runtime dependency
+appears while Dependabot's prefix still says `chore`, for example).
 
 ### Files a repo does not own [conventions-exempt]
 
@@ -352,13 +358,14 @@ type further down is passed over, and actionlint or the tool itself reports it.
 ### One commit type list [commit-types]
 
 `feat fix perf refactor test docs chore ci`, everywhere: commitlint, the
-pre-commit hook, the PR title check. `conventional.yml` holds the list;
-`check-conventions.py` holds the same list and fails any config that disagrees.
-It reads every file commitlint finds by itself: `commitlint.config.*`,
-`.commitlintrc` and `.commitlintrc.*`, and a `commitlint` key in `package.json`
-or `package.yaml`. The rule has to be an error: one set to warn (level 1) lets a
-wrong type through, so it reads as not set. A type list that a config only
-inherits through `extends`, or builds in code, reads as not set.
+pre-commit hook, the PR title check. `reusable-commit-messages.yml` holds the
+list; `check-conventions.py` holds the same list and fails any config that
+disagrees. It reads every file commitlint finds by itself:
+`commitlint.config.*`, `.commitlintrc` and `.commitlintrc.*`, and a `commitlint`
+key in `package.json` or `package.yaml`. The rule has to be an error: one set to
+warn (level 1) lets a wrong type through, so it reads as not set. A type list
+that a config only inherits through `extends`, or builds in code, reads as not
+set.
 
 **Why:** philipsair and buzz-me-in both left out `perf`, which release-please
 shows in the changelog. `config-conventional`'s own default allows `build`,
@@ -438,8 +445,8 @@ day rerun window, and only while the artifact is kept (90 days by default, less
 if the repo sets it lower). After that, the version can only be published by
 hand.
 
-`conventions.yml` fails a job that holds `id-token: write`, its own or the
-workflow's, and installs or builds: `npm ci`, `install`, `pack`, `run` or
+`reusable-standards.yml` fails a job that holds `id-token: write`, its own or
+the workflow's, and installs or builds: `npm ci`, `install`, `pack`, `run` or
 `test`, `pip install`, `python -m build`, `python setup.py`, `uv sync`, `build`,
 `pip`, `add`, `lock` or `tool`, `uvx`, or a `uv run` without `--no-sync` or with
 `--with`. It reads each step as the shell would: a command after `sudo`, `env`,
@@ -544,9 +551,9 @@ read `vars` but not `secrets`.
   ruleset that requires code scanning results blocks a merge whose results never
   arrive. A dependency bump changes manifests and lock files, not the source
   CodeQL reads. Dependabot alerts and the cooldown cover it, plus the dependency
-  audit, which blocks `ci gate` on a production advisory: `node-ci`'s
-  `npm audit` and `python-ci`'s `pip-audit` (see the table below). Any CodeQL
-  alert still surfaces from the scan of `main`.
+  audit, which blocks `ci gate` on a production advisory: `reusable-node-ci`'s
+  `npm audit` and `reusable-python-ci`'s `pip-audit` (see the table below). Any
+  CodeQL alert still surfaces from the scan of `main`.
 
 - **Adding auto-merge to a repo: settings first.** Run `configure.sh --apply`
   before merging the PR that adds `auto-merge.yml`. That merge changes
@@ -736,10 +743,10 @@ nobody acting on any. Security updates then stay enabled but open no PRs, so
 them; `--apply` may not, since they already count as enabled.
 
 **Release tags cannot move.** Callers pin the reusable workflows to an exact tag
-such as `v1.1.0`, and `conventions.yml` fetches its checker at that commit, so a
-moved or deleted tag would change what every caller runs. The `release tags`
-ruleset (`settings/ruleset-tags.json`) blocks updating, force pushing and
-deleting any tag matching `v*.*.*`. Creating one stays open, since
+such as `v1.1.0`, and `reusable-standards.yml` fetches its checker at that
+commit, so a moved or deleted tag would change what every caller runs. The
+`release tags` ruleset (`settings/ruleset-tags.json`) blocks updating, force
+pushing and deleting any tag matching `v*.*.*`. Creating one stays open, since
 release-please creates it with `GITHUB_TOKEN`. The pattern is not `v*`:
 atdr/latex-build moves its floating `v1` tag on every release, and `build-*` and
 `prerelease/*` tags must stay free. It has no bypass actors, even in a repo that
@@ -875,8 +882,8 @@ README without the banner. These are `note:` lines, not drift, and never fail
 
 ## Markdown
 
-markdownlint-cli2 and mdformat, both run by `markdown.yml`. mdformat owns
-Markdown formatting: a Node repo lists `*.md` in `.prettierignore`, because
+markdownlint-cli2 and mdformat, both run by `reusable-markdown.yml`. mdformat
+owns Markdown formatting: a Node repo lists `*.md` in `.prettierignore`, because
 Prettier formats it differently and the two would undo each other
 [markdown-formatter]. Prose wraps at 80 columns; tables and code blocks are
 exempt. mdformat rewraps paragraphs, so editing a sentence never means

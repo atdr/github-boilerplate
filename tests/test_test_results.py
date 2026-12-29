@@ -1,4 +1,4 @@
-"""The test results that node-ci and python-ci send to Codecov: the steps run as
+"""The test results that reusable-node-ci and reusable-python-ci send to Codecov: the steps run as
 CI runs them, with npm and pytest replaced by stand-ins."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-JOBS = [("node-ci", "quality"), ("python-ci", "test")]
+JOBS = [("reusable-node-ci", "quality"), ("reusable-python-ci", "test")]
 
 
 def steps(workflow: str, job: str) -> list[dict]:
@@ -76,7 +76,7 @@ NPM = 'echo "$2|$NODE_OPTIONS" >> npm.log\n[ "$2" != broken ]\n'
 def test_node_reports_unless_a_script_names_a_reporter_alone(tmp_path, scripts, wanted, reports):
     package = {} if scripts is None else {"scripts": scripts}
     (tmp_path / "package.json").write_text(json.dumps(package))
-    step = named("node-ci", "quality", "Run npm scripts")
+    step = named("reusable-node-ci", "quality", "Run npm scripts")
     done = run_step(step, tmp_path, {"npm": NPM}, SCRIPTS="lint test:unit", TEST_RESULTS=wanted)
     assert done.returncode == 0, done.stderr
     lint, unit = (tmp_path / "npm.log").read_text().splitlines()
@@ -98,7 +98,7 @@ def test_every_run_of_node_test_keeps_its_own_results(tmp_path):
       test-unit) node --test bad.test.js ;;
     esac
     """
-    step = named("node-ci", "quality", "Run npm scripts")
+    step = named("reusable-node-ci", "quality", "Run npm scripts")
     done = run_step(
         step, tmp_path, {"npm": npm}, SCRIPTS="test:unit test-unit", TEST_RESULTS="true"
     )
@@ -114,7 +114,7 @@ def test_every_run_of_node_test_keeps_its_own_results(tmp_path):
 
 def test_a_failing_npm_script_still_fails_the_step(tmp_path):
     (tmp_path / "package.json").write_text("{}")
-    step = named("node-ci", "quality", "Run npm scripts")
+    step = named("reusable-node-ci", "quality", "Run npm scripts")
     done = run_step(step, tmp_path, {"npm": NPM}, SCRIPTS="broken test", TEST_RESULTS="true")
     assert done.returncode != 0
     assert len((tmp_path / "npm.log").read_text().splitlines()) == 1
@@ -123,7 +123,7 @@ def test_a_failing_npm_script_still_fails_the_step(tmp_path):
 @pytest.mark.parametrize("wanted, code", [("true", 0), ("true", 1), ("false", 0), ("false", 1)])
 def test_pytest_keeps_its_exit_code_with_and_without_results(tmp_path, wanted, code):
     stub = f'echo "$@" > pytest.log\nexit {code}\n'
-    step = named("python-ci", "test", "Run pytest")
+    step = named("reusable-python-ci", "test", "Run pytest")
     done = run_step(step, tmp_path, {"pytest": stub}, TEST_RESULTS=wanted, RUN="")
     assert done.returncode == code
     assert ("--junitxml=" in (tmp_path / "pytest.log").read_text()) is (wanted == "true")

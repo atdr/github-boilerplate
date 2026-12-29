@@ -1,4 +1,4 @@
-"""The monthly check that python-ci's default version list matches the supported
+"""The monthly check that reusable-python-ci's default version list matches the supported
 CPython lines, run offline against a fixture, and the guard that the template
 lists the same versions."""
 

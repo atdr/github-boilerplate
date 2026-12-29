@@ -1,3 +1,5 @@
+# Copied from atdr/github-boilerplate's template. Dependabot updates the version
+# of the reusable workflow it calls; any other change is copied across by hand.
 name: auto-merge
 
 # Dependabot's patch and minor bumps merge themselves once every required check
@@ -13,7 +15,7 @@ concurrency:
 
 jobs:
   dependabot:
-    uses: atdr/github-boilerplate/.github/workflows/dependabot-auto-merge.yml@v2.1.0 # x-release-please-version
+    uses: atdr/github-boilerplate/.github/workflows/reusable-dependabot-auto-merge.yml@v2.1.0 # x-release-please-version
     permissions:
       contents: write
       pull-requests: write

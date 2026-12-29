@@ -20,26 +20,34 @@ shellcheck scripts/*.sh && shellcheck --shell=sh template/node/.husky/*
 npx markdownlint-cli2 && mdformat --check .
 
 scripts/apply.sh <node|python|tex|core> <target-dir> [--force|--diff]
+scripts/apply.sh --self   # after editing a template/core workflow or self.patch
 scripts/template-drift.sh <dir|owner/repo> [--overlay <name>] [--at <ref>] [--diff]  # read only
 scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
 ```
 
 ## Architecture
 
-- `.github/workflows/` holds two kinds of workflow. **Reusable** ones
-  (`on: workflow_call`: `conventional`, `node-ci`, `python-ci`, `markdown`,
-  `conventions`, `dependabot-auto-merge`) run in callers' repos. **This repo's
-  own** (`ci`, `checks`, `pull-request`, `auto-merge`, `release-please`) call
-  the reusable ones locally (`uses: ./...`), so a change is exercised here
-  before any caller can pin it. `copilot-auto-merge` is a pilot for this repo
-  alone and calls nothing (STANDARDS.md, Copilot auto-merge). `python-versions`
-  runs monthly, not on pull requests, and fails when `python-ci`'s default
-  version list is out of date (STANDARDS.md, Testing and coverage).
+- `.github/workflows/` holds three kinds of workflow, told apart by file name
+  because GitHub reads no subdirectories:
+  - **Reusable** (`reusable-*`, `on: workflow_call`): run in callers' repos.
+    README.md (Which workflow calls which) maps each to the template file that
+    calls it.
+  - **Generated** (`checks`, `pull-request`, `auto-merge`): this repo's copies
+    of `template/core`'s, calling the reusable ones by path (`uses: ./...`), so
+    a change is exercised here before any caller can pin it. Never edit them:
+    change the template, or `scripts/self.patch` for what only this repo needs,
+    then run `scripts/apply.sh --self`. A test fails when they differ.
+  - **This repo's own** (`ci`, `release-please`, `copilot-auto-merge`,
+    `python-versions`): edited here, copied nowhere.
+- `copilot-auto-merge` is a pilot for this repo alone and calls nothing
+  (STANDARDS.md, Copilot auto-merge). `python-versions` runs monthly, not on
+  pull requests, and fails when `reusable-python-ci`'s default version list is
+  out of date (STANDARDS.md, Testing and coverage).
 - `template/core` is copied into every repo, then `template/<overlay>` on top;
   an overlay file replaces the core file at the same path.
 - `scripts/check-conventions.py` enforces the checkable rules in `STANDARDS.md`.
-  `conventions.yml` fetches it from this repo at the caller's pinned commit
-  (`job.workflow_sha`) rather than copying it into each repo.
+  `reusable-standards.yml` fetches it from this repo at the caller's pinned
+  commit (`job.workflow_sha`) rather than copying it into each repo.
 - `settings/` holds the repository settings as data: merge types and the Actions
   token (`repository.json`, `actions-workflow.json`), security features, the
   branch ruleset, the release tag ruleset and the Actions policy that lets
@@ -53,10 +61,11 @@ scripts/configure.sh <owner/repo> [--apply|--diff]   # dry run by default
 - **Git workflow:** GitHub Flow, `<type>/<description>` branches, squash PRs.
 - **Commits and PR titles:** Conventional Commits with types
   `feat fix perf refactor test docs chore ci`. The list lives in
-  `conventional.yml` and `check-conventions.py`; `tests/` fails if they
-  disagree. The scope is optional and names the part touched: `template`,
+  `reusable-commit-messages.yml` and `check-conventions.py`; `tests/` fails if
+  they disagree. The scope is optional and names the part touched: `template`,
   `configure`, `auto-merge`, `standards`, `scripts`, `release`, or a reusable
-  workflow by its file name (`conventions`, `python-ci`).
+  workflow by its file name without `reusable-` (`commit-messages`,
+  `python-ci`).
 - **Versioning:** release-please, semver. A breaking change bumps the major
   version, a `feat` the minor, a `fix` the patch; STANDARDS.md (Versions, under
   the reusable workflows) says what counts as breaking. A change to a reusable

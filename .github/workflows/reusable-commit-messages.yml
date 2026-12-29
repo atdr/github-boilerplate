@@ -9,7 +9,7 @@
 # The type list below is the single source of truth for every repo built from
 # this boilerplate. scripts/check-conventions.py holds the same list and fails
 # a commitlint config that disagrees with it.
-name: conventional
+name: reusable-commit-messages
 
 on:
   workflow_call:

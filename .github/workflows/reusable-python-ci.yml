@@ -10,7 +10,7 @@
 # then run through `uv run --no-sync`, which uses that environment as synced
 # rather than syncing again with different options. Without a lock, `install`
 # runs with pip.
-name: python-ci
+name: reusable-python-ci
 
 on:
   workflow_call:

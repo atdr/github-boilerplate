@@ -97,7 +97,8 @@ calls=$(
 )
 
 if [ -z "$overlay" ]; then
-	found=$(awk '$2 == "node-ci.yml" { print "node" } $2 == "python-ci.yml" { print "python" }' <<<"$calls")
+	# Without the reusable- prefix up to 2.x.
+	found=$(awk '$2 ~ /^(reusable-)?node-ci\.yml$/ { print "node" } $2 ~ /^(reusable-)?python-ci\.yml$/ { print "python" }' <<<"$calls")
 	if grep -qsE '^[^#]*uses:.*atdr/latex-build[/@]' "$target"/.github/workflows/*.y*ml; then
 		found="$found tex"
 	fi

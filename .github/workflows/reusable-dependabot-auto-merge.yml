@@ -20,7 +20,7 @@
 # default, so each caller needs an Actions policy allowing it for
 # `.github/workflows/auto-merge.yml` alone; without one every run ends in
 # startup_failure.
-name: dependabot-auto-merge
+name: reusable-dependabot-auto-merge
 
 on:
   workflow_call:

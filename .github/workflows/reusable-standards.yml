@@ -5,7 +5,7 @@
 # everywhere with one Dependabot bump. Repo-specific guards (a dependabot
 # prefix tied to whether a runtime dependency exists, say) still belong in
 # that repo's own test suite.
-name: conventions
+name: reusable-standards
 
 on:
   workflow_call:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  conventions:
+  standards:
     name: check
     timeout-minutes: 5
     runs-on: ubuntu-latest

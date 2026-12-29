@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when python-ci's default version list no longer matches the supported
+"""Fail when reusable-python-ci's default version list no longer matches the supported
 CPython lines, as published at peps.python.org.
 
 Run monthly by .github/workflows/python-versions.yml, never on a pull request:
@@ -20,7 +20,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 RELEASE_CYCLE = "https://peps.python.org/api/release-cycle.json"
-WORKFLOW = ".github/workflows/python-ci.yml"
+WORKFLOW = ".github/workflows/reusable-python-ci.yml"
 TEMPLATE = "template/python/.github/workflows/ci.yml"
 # The statuses the release data uses. A new one stops the check, rather than
 # being read as released or not by guesswork.

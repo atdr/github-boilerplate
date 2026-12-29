@@ -97,7 +97,10 @@ WRONG = ["text", "3", "[1, [2], {a: 1}, null]", "{a: 1, b: [1], c: {d: null}}", 
         ),
         (".github/workflows/w.yml", "jobs: {a: {name: w gate, needs: WRONG}, b: WRONG, c: {}}"),
         (".github/workflows/w.yml", "jobs: {a: {name: w gate}, b: {needs: WRONG}}"),
-        (".github/workflows/w.yml", "jobs: {a: {uses: ./conventional.yml, with: WRONG}}"),
+        (
+            ".github/workflows/w.yml",
+            "jobs: {a: {uses: ./reusable-commit-messages.yml, with: WRONG}}",
+        ),
         (".github/dependabot.yml", "updates: WRONG"),
         (
             ".github/dependabot.yml",

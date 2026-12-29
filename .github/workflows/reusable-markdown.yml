@@ -4,7 +4,7 @@
 # that pads a table cell, and mdformat has no opinion on headings or lists.
 # Settings for both live in the caller's .markdownlint-cli2.yaml and
 # .mdformat.toml.
-name: markdown
+name: reusable-markdown
 
 on:
   workflow_call:
