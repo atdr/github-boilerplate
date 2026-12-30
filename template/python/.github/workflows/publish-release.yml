@@ -1,6 +1,6 @@
 # Copied from atdr/github-boilerplate's template. It calls no reusable workflow
 # from there, so every template change to it is copied across by hand.
-name: release-please
+name: publish-release
 
 on:
   push:
@@ -97,7 +97,7 @@ jobs:
     # The url puts a link to the published version on the deployment, so the
     # environment's page shows what each run released.
     environment:
-      name: pypi
+      name: pypi-release
       url: ${{ steps.published.outputs.url }}
     permissions:
       # No API token: PyPI trusts this workflow (owner/repo/environment) to

@@ -463,8 +463,8 @@ those three, and 11 of them appeared once, which tells a reader little.
 ### Publishing [publish-build]
 
 OIDC trusted publishing to npm and PyPI. No stored tokens. Each publish job runs
-in an environment (`npm-release`, `pypi`) limited to `main`, and sets the
-environment's `url` to the version it published, so each deployment on the
+in an environment (`npm-release`, `pypi-release`) limited to `main`, and sets
+the environment's `url` to the version it published, so each deployment on the
 environment's page links to its release on the registry.
 
 No dependency install or build runs in a job that can publish: one that holds
@@ -513,6 +513,19 @@ Where a service has no OIDC (Cloudflare), the token is an environment secret
 limited to `main`, and the deploy job cannot write to the repo. An optional
 deploy is switched on by a repository variable, because a job-level `if:` can
 read `vars` but not `secrets`.
+
+The workflow is `publish-release.yml` in both overlays. In the Python one it was
+`release-please.yml`, with an environment called `pypi`, until 3.0.0. PyPI's
+trusted publisher names both, so a repo that already publishes moves in this
+order. Otherwise PyPI refuses the next release, leaving a tag with no package:
+
+1. On pypi.org, add a second trusted publisher for `publish-release.yml` and
+   `pypi-release`, and leave the old one.
+2. Merge the rename, and rerun `configure.sh --apply` so that the new
+   environment is limited to `main` before anything releases from it.
+3. Make a release, then remove the old publisher and the `pypi` environment.
+
+`configure.sh` still looks after `pypi` in a repo that has not moved.
 
 ## Dependabot
 
@@ -836,10 +849,10 @@ workflow's top level `on:`, and stops where it cannot read them for certain
 rather than guess.
 
 **The publishing environments' branch policy is the only guard.** The publish
-workflows add no branch check of their own, so `npm-release` and `pypi` must
-allow exactly one branch policy, `branch:main`. `--diff` reports either one as
-drift where it is missing, open to any branch or protected branches, or allows
-anything besides `main`; `npm-prerelease`, dispatched from any branch on
+workflows add no branch check of their own, so `npm-release` and `pypi-release`
+must allow exactly one branch policy, `branch:main`. `--diff` reports either one
+as drift where it is missing, open to any branch or protected branches, or
+allows anything besides `main`; `npm-prerelease`, dispatched from any branch on
 purpose, only where it is missing. `--apply` deletes every other branch policy
 on the two, naming each one, since a branch added in the UI could otherwise mint
 the publishing token.

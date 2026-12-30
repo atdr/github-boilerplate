@@ -1059,7 +1059,7 @@ def test_configure_ignores_commented_and_unrelated_names():
 def test_configure_finds_the_template_environments(overlay):
     workflows = ROOT / f"template/{overlay}/.github/workflows"
     text = "".join(path.read_text() for path in sorted(workflows.glob("*.yml")))
-    expected = {"node": {"npm-release", "npm-prerelease"}, "python": {"pypi"}}[overlay]
+    expected = {"node": {"npm-release", "npm-prerelease"}, "python": {"pypi-release"}}[overlay]
     assert set(environments(text)) == expected
 
 
@@ -1114,7 +1114,7 @@ def test_catches_a_placeholder_copied_by_hand(repo):
 PUBLISHERS = {
     "template/node/.github/workflows/publish-release.yml": "publish",
     "template/node/.github/workflows/publish-prerelease.yml": "publish-prerelease",
-    "template/python/.github/workflows/release-please.yml": "publish",
+    "template/python/.github/workflows/publish-release.yml": "publish",
 }
 
 
