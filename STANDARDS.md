@@ -495,7 +495,7 @@ One workflow does not meet this yet: atdr/latex-build, which `template/tex`
 calls, compiles the document in the job that releases its PDF. The compile step
 is not given the token and the checkout does not leave it behind, which is
 weaker than a job without it. The check below does not see it, since the compile
-runs from a script.
+runs from a script. atdr/latex-build#123 tracks the fix.
 
 `reusable-standards.yml` fails a job that holds one of those, its own or the
 workflow's, and installs or builds: `npm ci`, `install`, `pack`, `run` or
@@ -526,6 +526,32 @@ order. Otherwise PyPI refuses the next release, leaving a tag with no package:
 3. Make a release, then remove the old publisher and the `pypi` environment.
 
 `configure.sh` still looks after `pypi` in a repo that has not moved.
+
+### Releasing without a registry
+
+A repo that publishes to no registry names its workflow `release-please.yml`,
+since that is all it is. It keeps the same shape: release-please on push to
+`main` and daily, then jobs gated on `release_created`.
+
+- **Anything that installs or builds** runs in a job with `contents: read`,
+  checks out the release's tag rather than the tip of `main`, which may have
+  moved on since, and uploads its result as an artifact.
+- **One small job holds the write access** and does a single thing with it:
+  attach the files, move a major tag, or deploy. It has no checkout and installs
+  nothing.
+- **It is a job of its own, even for a single API call**, so that a failure can
+  be rerun. "Re-run failed jobs" keeps release-please's outputs and runs only
+  the job that failed. A step inside release-please's job is lost instead: the
+  rerun finds the release already made, reports none created, and skips the
+  step.
+- **Running it twice does no harm**: `gh release upload --clobber`, or a tag
+  that is created or moved as needed.
+
+atdr/capsule-caffeine is the example: one job builds a file, and another
+attaches it. atdr/latex-build moves its `v1` tag, but still in a step of
+release-please's job, so a move that fails has to be made by hand. Each is
+written in its own repo: a job like these becomes a reusable workflow once a
+second repo needs the same one.
 
 ## Dependabot
 
