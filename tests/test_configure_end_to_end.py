@@ -146,12 +146,13 @@ SHAPES = {
             "files": template_files("core", "python"),
             "gates": ALL_GATES,
             "release_please": True,
-            "environments": ("pypi",),
+            "environments": ("pypi-release",),
         },
-        "writes": [*public_writes(auto_merge=True), *environment("pypi")],
+        "writes": [*public_writes(auto_merge=True), *environment("pypi-release")],
         "output": [
             "runs release-please: true",
-            "then on pypi.org: add a trusted publisher",
+            "then on pypi.org: add a trusted publisher for publish-release.yml"
+            " (environment pypi-release)",
         ],
         "absent": ["npmjs.com"],
     },
@@ -271,11 +272,11 @@ DRIFT = {
     "release-please": (
         lambda state: (
             state["actions_workflow"].update(can_approve_pull_request_reviews=False),
-            state["environments"].pop("pypi"),
+            state["environments"].pop("pypi-release"),
         ),
         [
             "  can_approve_pull_request_reviews: false -> true",
-            "  environment pypi: missing -> branch:main",
+            "  environment pypi-release: missing -> branch:main",
         ],
     ),
 }

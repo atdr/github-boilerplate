@@ -20,6 +20,8 @@ WORKFLOW = (
     "    environment:\n"
     "      name: npm-prerelease\n"
     "  python:\n"
+    "    environment: pypi-release\n"
+    "  python-before-3:\n"
     "    environment: pypi\n"
 )
 
@@ -32,6 +34,7 @@ def main_only(*extra: dict) -> dict:
 
 CLEAN = {
     "npm-release": main_only(),
+    "pypi-release": main_only(),
     "pypi": main_only(),
     "npm-prerelease": {"policy": None, "branches": []},
 }
@@ -78,6 +81,7 @@ def test_diff_is_clean_when_each_environment_is_right(fake):
             {"policy": RESTRICTED, "branches": [{"id": 1, "name": "main", "type": "tag"}]},
             "pypi: tag:main -> branch:main",
         ),
+        ("pypi-release", None, "pypi-release: missing -> branch:main"),
         ("npm-prerelease", None, "npm-prerelease: missing -> any branch"),
     ],
 )

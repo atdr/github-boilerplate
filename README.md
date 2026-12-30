@@ -110,7 +110,7 @@ and `template-drift.sh` lists what is due.
 | `publish-release.yml`    | node    | none                                              |
 | `publish-prerelease.yml` | node    | none                                              |
 | `ci.yml`                 | python  | `reusable-python-ci.yml`                          |
-| `release-please.yml`     | python  | none                                              |
+| `publish-release.yml`    | python  | none                                              |
 | `compile.yml`            | tex     | none here: atdr/latex-build's `build.yml`         |
 
 If the conventions check reports files your repo does not own, such as workflows

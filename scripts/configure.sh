@@ -481,12 +481,13 @@ protection_summary() {
 		| if length == 0 then "no status checks" else "requires " + join(", ") end' "$protection"
 }
 
-# Publishing environments. npm-release and pypi are limited to main, with
-# `main` their only branch policy: the workflows add no check of their own, so
-# that policy alone stops a workflow on another branch minting the publishing
-# token. npm-prerelease is dispatched by hand from any branch a beta is built
-# from, so it is left open. Only the environments the repo's workflows name: a
-# repo that publishes nowhere gets none.
+# Publishing environments. npm-release and pypi-release are limited to main,
+# with `main` their only branch policy: the workflows add no check of their
+# own, so that policy alone stops a workflow on another branch minting the
+# publishing token. npm-prerelease is dispatched by hand from any branch a beta
+# is built from, so it is left open. pypi is what pypi-release was called
+# before 3.0.0, for a repo that has not moved yet. Only the environments the
+# repo's workflows name: a repo that publishes nowhere gets none.
 #
 # Every environment the workflows' jobs name, in any form a job can declare it
 # (see the awk program). Matched as whole lines below, so npm-release never
@@ -590,7 +591,8 @@ profile_notes() {
 			echo "note: homepage is the repo's own URL; use its registry page or docs site, or leave it empty"
 			;;
 		"")
-			if names_environment npm-release || names_environment pypi; then
+			if names_environment npm-release || names_environment pypi-release ||
+				names_environment pypi; then
 				echo "note: no homepage, though it publishes a package; use its registry page"
 			fi
 			;;
@@ -644,7 +646,7 @@ if [ "$mode" = --diff ]; then
 		policy=$(auto_merge_policy_stale)
 	fi
 	environment_drift=
-	for name in npm-release pypi; do
+	for name in npm-release pypi-release pypi; do
 		if names_environment "$name"; then
 			check_environment "$name" main
 		fi
@@ -827,6 +829,11 @@ if names_environment npm-prerelease; then
 	environment npm-prerelease any
 	echo "then on npmjs.com: add a trusted publisher for publish-prerelease.yml" \
 		"(environment npm-prerelease)"
+fi
+if names_environment pypi-release; then
+	environment pypi-release main
+	echo "then on pypi.org: add a trusted publisher for publish-release.yml" \
+		"(environment pypi-release)"
 fi
 if names_environment pypi; then
 	environment pypi main

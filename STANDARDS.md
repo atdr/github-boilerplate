@@ -463,8 +463,8 @@ those three, and 11 of them appeared once, which tells a reader little.
 ### Publishing [publish-build]
 
 OIDC trusted publishing to npm and PyPI. No stored tokens. Each publish job runs
-in an environment (`npm-release`, `pypi`) limited to `main`, and sets the
-environment's `url` to the version it published, so each deployment on the
+in an environment (`npm-release`, `pypi-release`) limited to `main`, and sets
+the environment's `url` to the version it published, so each deployment on the
 environment's page links to its release on the registry.
 
 No dependency install or build runs in a job that can publish: one that holds
@@ -495,7 +495,7 @@ One workflow does not meet this yet: atdr/latex-build, which `template/tex`
 calls, compiles the document in the job that releases its PDF. The compile step
 is not given the token and the checkout does not leave it behind, which is
 weaker than a job without it. The check below does not see it, since the compile
-runs from a script.
+runs from a script. atdr/latex-build#123 tracks the fix.
 
 `reusable-standards.yml` fails a job that holds one of those, its own or the
 workflow's, and installs or builds: `npm ci`, `install`, `pack`, `run` or
@@ -513,6 +513,49 @@ Where a service has no OIDC (Cloudflare), the token is an environment secret
 limited to `main`, and the deploy job cannot write to the repo. An optional
 deploy is switched on by a repository variable, because a job-level `if:` can
 read `vars` but not `secrets`.
+
+The workflow is `publish-release.yml` in both overlays. In the Python one it was
+`release-please.yml`, with an environment called `pypi`, until 3.0.0. PyPI's
+trusted publisher names both, so a repo that already publishes moves in this
+order:
+
+1. Merge the rename, and leave the release PR unmerged until step 4. PyPI would
+   refuse that release, leaving a tag with no package.
+2. Run `configure.sh --apply`, which creates `pypi-release` limited to `main`.
+3. On pypi.org, add a second trusted publisher for `publish-release.yml` and
+   `pypi-release`. Not before step 2: while the environment does not exist, a
+   workflow on any branch that names it creates it with no limits, and PyPI
+   would let that workflow publish.
+4. Merge the release PR. Once the version is on PyPI, remove the old publisher
+   and the `pypi` environment.
+
+`configure.sh` still looks after `pypi` in a repo that has not moved.
+
+### Releasing without a registry
+
+A repo that publishes to no registry names its workflow `release-please.yml`,
+since that is all it is. It keeps the same shape: release-please on push to
+`main` and daily, then jobs gated on `release_created`.
+
+- **Anything that installs or builds** runs in a job with `contents: read`,
+  checks out the release's tag rather than the tip of `main`, which may have
+  moved on since, and uploads its result as an artifact.
+- **One small job holds the write access** and does a single thing with it:
+  attach the files, move a major tag, or deploy. It has no checkout and installs
+  nothing.
+- **It is a job of its own, even for a single API call**, so that a failure can
+  be rerun. "Re-run failed jobs" keeps release-please's outputs and runs only
+  the job that failed. A step inside release-please's job is lost instead: the
+  rerun finds the release already made, reports none created, and skips the
+  step.
+- **Running it twice does no harm**: `gh release upload --clobber`, or a tag
+  that is created or moved as needed.
+
+atdr/capsule-caffeine is the example: one job builds a file, and another
+attaches it. atdr/latex-build moves its `v1` tag, but still in a step of
+release-please's job, so a move that fails has to be made by hand. Each is
+written in its own repo: a job like these becomes a reusable workflow once a
+second repo needs the same one.
 
 ## Dependabot
 
@@ -836,10 +879,10 @@ workflow's top level `on:`, and stops where it cannot read them for certain
 rather than guess.
 
 **The publishing environments' branch policy is the only guard.** The publish
-workflows add no branch check of their own, so `npm-release` and `pypi` must
-allow exactly one branch policy, `branch:main`. `--diff` reports either one as
-drift where it is missing, open to any branch or protected branches, or allows
-anything besides `main`; `npm-prerelease`, dispatched from any branch on
+workflows add no branch check of their own, so `npm-release` and `pypi-release`
+must allow exactly one branch policy, `branch:main`. `--diff` reports either one
+as drift where it is missing, open to any branch or protected branches, or
+allows anything besides `main`; `npm-prerelease`, dispatched from any branch on
 purpose, only where it is missing. `--apply` deletes every other branch policy
 on the two, naming each one, since a branch added in the UI could otherwise mint
 the publishing token.
