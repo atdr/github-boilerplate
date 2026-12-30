@@ -517,13 +517,17 @@ read `vars` but not `secrets`.
 The workflow is `publish-release.yml` in both overlays. In the Python one it was
 `release-please.yml`, with an environment called `pypi`, until 3.0.0. PyPI's
 trusted publisher names both, so a repo that already publishes moves in this
-order. Otherwise PyPI refuses the next release, leaving a tag with no package:
+order:
 
-1. On pypi.org, add a second trusted publisher for `publish-release.yml` and
-   `pypi-release`, and leave the old one.
-2. Merge the rename, and rerun `configure.sh --apply` so that the new
-   environment is limited to `main` before anything releases from it.
-3. Make a release, then remove the old publisher and the `pypi` environment.
+1. Merge the rename, and leave the release PR unmerged until step 4. PyPI would
+   refuse that release, leaving a tag with no package.
+2. Run `configure.sh --apply`, which creates `pypi-release` limited to `main`.
+3. On pypi.org, add a second trusted publisher for `publish-release.yml` and
+   `pypi-release`. Not before step 2: while the environment does not exist, a
+   workflow on any branch that names it creates it with no limits, and PyPI
+   would let that workflow publish.
+4. Merge the release PR. Once the version is on PyPI, remove the old publisher
+   and the `pypi` environment.
 
 `configure.sh` still looks after `pypi` in a repo that has not moved.
 
