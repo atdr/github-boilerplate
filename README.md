@@ -87,7 +87,7 @@ Or call a reusable workflow directly:
 ```yaml
 jobs:
   node:
-    uses: atdr/github-boilerplate/.github/workflows/reusable-node-ci.yml@v2.1.0 # x-release-please-version
+    uses: atdr/github-boilerplate/.github/workflows/reusable-node-ci.yml@v3.0.0 # x-release-please-version
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 ```

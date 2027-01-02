@@ -1,5 +1,27 @@
 # Changelog
 
+## [3.0.0](https://github.com/atdr/github-boilerplate/compare/v2.1.0...v3.0.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **standards:** the standards check fails a job that installs or builds while it holds contents, packages, deployments, pages or attestations as write. Install and build in a job that can only read, and hand over the result.
+* **commit-messages:** `reusable-commit-messages.yml` no longer takes a `types` input. The conventions check already failed any repo that set it.
+* the reusable workflows are renamed, and the old names are gone. Dependabot changes only the version, so change the path in each `uses:` line as well: `conventional.yml` is now `reusable-commit-messages.yml`, `conventions.yml` is `reusable-standards.yml`, and `markdown.yml`, `node-ci.yml`, `python-ci.yml` and `dependabot-auto-merge.yml` keep their names after a `reusable-` prefix. The names of the required gates do not change.
+
+### Features
+
+* **commit-messages:** share one commitlint config, and check scopes ([#148](https://github.com/atdr/github-boilerplate/issues/148)) ([3a73f5d](https://github.com/atdr/github-boilerplate/commit/3a73f5d7a89251561d998729c7c6686822e05e30))
+* name the reusable workflows for what they are ([#146](https://github.com/atdr/github-boilerplate/issues/146)) ([d448d29](https://github.com/atdr/github-boilerplate/commit/d448d292eb13939634e700842b064b07e8261e0e))
+* **standards:** keep installs and builds out of every job that can publish ([#151](https://github.com/atdr/github-boilerplate/issues/151)) ([330f0d9](https://github.com/atdr/github-boilerplate/commit/330f0d914bc0ee61cf687ce1b88ac1591a27d3ff))
+* **template/python:** publish from publish-release.yml and a pypi-release environment ([#153](https://github.com/atdr/github-boilerplate/issues/153)) ([5c77c92](https://github.com/atdr/github-boilerplate/commit/5c77c92d718b85dd2a445fd718f951965f9238c9))
+
+
+### Bug Fixes
+
+* **auto-merge:** retry GitHub calls that fail once ([#149](https://github.com/atdr/github-boilerplate/issues/149)) ([e8aa43e](https://github.com/atdr/github-boilerplate/commit/e8aa43e7b9804b99c051c7f4ddae7fb227d04323))
+* **commit-messages:** read a repo's scopes with js-yaml 4 or 5 ([#152](https://github.com/atdr/github-boilerplate/issues/152)) ([8d15194](https://github.com/atdr/github-boilerplate/commit/8d151948986b783bf069eab17022d3bca9e5a075))
+
 ## [2.1.0](https://github.com/atdr/github-boilerplate/compare/v2.0.0...v2.1.0) (2026-12-28)
 
 
