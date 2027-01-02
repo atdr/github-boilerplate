@@ -27,6 +27,6 @@ repos:
           - mdformat-gfm-alerts==2.1.0
   # The same commit check as CI, with this repo's scopes from .commitlintrc.yaml.
   - repo: https://github.com/atdr/github-boilerplate
-    rev: v2.1.0 # x-release-please-version
+    rev: v3.0.0 # x-release-please-version
     hooks:
       - id: commitlint

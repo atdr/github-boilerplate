@@ -1,6 +1,6 @@
 {
   "name": "@atdr/github-boilerplate",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Shared tool configs for atdr's repositories, installed from GitHub by tag",
   "license": "MIT",
